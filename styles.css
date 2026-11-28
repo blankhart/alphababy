@@ -437,7 +437,10 @@ button {
   display: grid;
   place-items: center;
   width: var(--piece);
+  min-height: 44px;
+  padding: 0;
   border: 2px solid #f8dbffb3;
+  cursor: default;
 }
 
 .word-piece:nth-child(2) { --accent: #ffc180; }
@@ -453,20 +456,27 @@ button {
   color: #281336;
 }
 
-.word-piece.is-next .word-piece-glyph {
+.word-piece:is(.is-hovered, .is-hint) .word-piece-glyph {
   border-color: #fff1a8;
+  background: #fff0a329;
   box-shadow: 0 0 11px #fff0a36b;
-}
-
-.word-piece.is-next .word-piece-glyph::after {
-  content: "•";
-  font-size: 0.48em;
-  color: #fff1a8;
 }
 
 .word-piece.is-filled .word-piece-glyph {
   border-style: solid;
   background: #fff9ee;
+  animation: word-piece-fit 380ms cubic-bezier(0.2, 0.7, 0.3, 1.2);
+}
+
+.word-piece.is-wrong .word-piece-glyph {
+  border-color: #ffd6df;
+  background: #f19aad77;
+  animation: word-shake 340ms ease;
+}
+
+@keyframes word-piece-fit {
+  from { transform: scale(0.66); }
+  68% { transform: scale(1.13); }
 }
 
 .word-potions .word-piece {
@@ -533,7 +543,7 @@ button {
     radial-gradient(circle at 75% 50%, #f9e2ae 9%, #583551 11% 22%, transparent 24%);
 }
 
-.word-train .word-pieces.is-complete {
+.word-train.is-complete .word-pieces {
   animation: word-train-depart 1.1s 350ms ease-in forwards;
 }
 
@@ -547,6 +557,8 @@ button {
 }
 
 .word-tile {
+  cursor: grab;
+  touch-action: none;
   width: var(--tile);
   min-height: 44px;
   aspect-ratio: 1;
@@ -557,11 +569,11 @@ button {
   box-shadow: 0 4px 0 #b480c6, 0 7px 15px #241037aa;
 }
 
-.word-tile:active,
 .word-clue:active,
 .reading-picture:active { transform: translateY(3px); }
 
 .word-tile:focus-visible,
+.word-piece:focus-visible,
 .word-clue:focus-visible,
 .reading-picture:focus-visible,
 .word-game .hud-speak:focus-visible {
@@ -575,10 +587,25 @@ button {
   animation: word-shake 280ms ease;
 }
 
-.word-tile.is-hint {
+.word-tile.is-hint,
+.word-tile[aria-pressed="true"] {
   background: #fff3b8;
   border-color: #fff7d2;
   box-shadow: 0 4px 0 #e9ae6e, 0 0 17px 3px #ffdc8cba;
+}
+
+.word-tile.is-dragging {
+  opacity: 0.36;
+  cursor: grabbing;
+}
+
+.word-drag-tile {
+  position: fixed;
+  z-index: 8;
+  pointer-events: none;
+  transform: translate(-50%, -66%) rotate(-6deg);
+  border-color: #fff3bb;
+  box-shadow: 0 8px 18px #210735c2;
 }
 
 @keyframes word-shake {
@@ -634,12 +661,222 @@ button {
 
 @media (prefers-reduced-motion: reduce) {
   .word-tile.is-wrong,
+  .word-piece:is(.is-wrong, .is-filled) .word-piece-glyph,
   .reading-picture.is-wrong,
   .word-sparkles span,
-  .word-train .word-pieces.is-complete { animation: none; }
+  .word-train.is-complete .word-pieces { animation: none; }
 
   .word-dragon img,
   .word-potions .word-piece { transition: none; }
+}
+
+/* Rocket, garden and treasure scenes ---------------------------------- */
+
+.word-rocket .word-stage {
+  background:
+    radial-gradient(circle, #fff3bc 1px, transparent 2px) 4px 19px / 43px 47px,
+    radial-gradient(circle, #a5c8ff 1px, transparent 2px) 15px 2px / 59px 61px,
+    radial-gradient(ellipse at 65% 100%, #3a4d87, #14234e 70%);
+}
+
+.word-rocket .word-platform {
+  background: linear-gradient(transparent 73%, #788eb3 73%, #343969 81%);
+}
+
+.word-rocket .word-piece {
+  aspect-ratio: 1;
+  border: 2px solid #a2d9f3;
+  border-radius: 25%;
+  background: repeating-linear-gradient(120deg, #abc7f012 0 5px, transparent 6px 13px), #29496e;
+}
+
+.word-rocket-art {
+  position: relative;
+  isolation: isolate;
+  width: calc(var(--piece) * 0.95);
+  height: calc(var(--piece) * 1.35);
+  filter: drop-shadow(0 3px 10px #0d193d);
+}
+
+.rocket-hull {
+  position: absolute;
+  z-index: 1;
+  inset: 1% 20% 12%;
+  border-radius: 65% 65% 31% 31% / 51% 51% 20% 20%;
+  border: 2px solid #fae8f1;
+  background:
+    radial-gradient(circle at 42% 40%, #e5ffff 3%, #79dbe9 7% 16%, #2f649c 17% 24%, transparent 25%),
+    linear-gradient(0deg, #ebb0bb 8%, #fff8eb 9% 66%, #f290a8 69%);
+}
+
+.rocket-fins {
+  position: absolute;
+  inset: 48% 0 6%;
+  background: linear-gradient(#b14e92, #f296b8);
+  clip-path: polygon(27% 9%, 73% 9%, 98% 97%, 63% 78%, 37% 78%, 2% 97%);
+}
+
+.rocket-fire {
+  position: absolute;
+  inset: 83% 34% -22%;
+  border-radius: 40% 40% 75% 75%;
+  opacity: 0;
+  background: radial-gradient(ellipse at 50% 20%, #fff7b5 22%, #f7bf60 45%, #f66d8b 71%);
+}
+
+.word-rocket.is-complete .word-rocket-art {
+  animation: word-launch 1.15s 220ms ease-in forwards;
+}
+
+.word-rocket.is-complete .rocket-fire { opacity: 1; }
+
+@keyframes word-launch {
+  13% { transform: translateY(2px) rotate(3deg); }
+  24% { transform: translateY(-5px) rotate(-3deg); }
+  to { transform: translate(15vw, -55vh) rotate(13deg); }
+}
+
+.word-garden .word-stage {
+  background:
+    radial-gradient(circle at 80% 21%, #fff0ad 0 10%, transparent 10.5%),
+    radial-gradient(ellipse at 86% 110%, #81be84 37%, transparent 37.5%),
+    radial-gradient(ellipse at 9% 135%, #b2db94 56%, transparent 56.5%),
+    linear-gradient(#a0dfe9, #e3f5cf);
+}
+
+.word-garden .word-stage-top {
+  justify-content: flex-start;
+  padding-inline: clamp(15px, 8%, 55px);
+}
+
+.word-garden .word-platform {
+  padding-top: calc(var(--piece) * 0.64);
+  background: linear-gradient(transparent 70%, #805750 70%, #583c49 79%);
+}
+
+.word-garden .word-piece {
+  aspect-ratio: 1 / 0.74;
+  border-color: #7d494e;
+  border-radius: 12% 12% 27% 27%;
+  background: linear-gradient(#fff2 20%, transparent 22%), #a05c60;
+  box-shadow: inset 0 -4px #4e303f46;
+}
+
+.word-flower {
+  position: absolute;
+  bottom: 66%;
+  left: 14%;
+  width: 72%;
+  transform-origin: 50% 100%;
+  font-size: clamp(29px, calc(var(--piece) * 0.65), 59px);
+  line-height: 1;
+  pointer-events: none;
+  animation: word-bloom 560ms cubic-bezier(0.2, 0.7, 0.3, 1.2) both;
+}
+
+.word-garden.is-complete .word-pieces { animation: word-garden-bounce 620ms ease 220ms; }
+
+@keyframes word-bloom {
+  from { transform: scale(0.15) rotate(-16deg); opacity: 0; }
+  to { transform: scale(1); opacity: 1; }
+}
+
+@keyframes word-garden-bounce {
+  45% { transform: translateY(-5px); }
+}
+
+.word-treasure .word-stage {
+  background:
+    radial-gradient(circle at 25% 25%, #e5aadb 1px, transparent 2px) 4px 9px / 49px 55px,
+    radial-gradient(ellipse at 48% 56%, #876384, #452d60 76%);
+}
+
+.word-treasure .word-platform {
+  background: linear-gradient(transparent 72%, #825870 72%, #392b50 81%);
+}
+
+.word-treasure .word-piece {
+  aspect-ratio: 1;
+  border: 3px double #ffe1a2;
+  border-radius: 17% 17% 27% 27%;
+  background: linear-gradient(145deg, #fff3 8%, transparent 35%), #764855;
+  box-shadow: 0 4px 0 #422940;
+}
+
+.word-chest-art {
+  position: relative;
+  width: calc(var(--piece) * 1.55);
+  height: calc(var(--piece) * 1.1);
+  filter: drop-shadow(0 5px 9px #25142c80);
+}
+
+.word-chest-art::after,
+.word-chest-lid {
+  position: absolute;
+  right: 0;
+  left: 0;
+  border: 2px solid #5c324b;
+  background:
+    linear-gradient(90deg, transparent 11%, #ffd38a 11% 19%, transparent 19% 81%, #ffd38a 81% 89%, transparent 89%),
+    linear-gradient(#ca7967, #974a5b);
+}
+
+.word-chest-art::after {
+  content: "";
+  bottom: 0;
+  height: 55%;
+  border-radius: 2px 2px 12px 12px;
+}
+
+.word-chest-lid {
+  top: 10%;
+  height: 46%;
+  border-radius: 28px 28px 5px 5px;
+  transform-origin: left bottom;
+  transition: transform 480ms cubic-bezier(0.2, 0.7, 0.3, 1.2);
+}
+
+.word-chest-lid::after {
+  content: "";
+  position: absolute;
+  bottom: -16%;
+  left: 40%;
+  z-index: 1;
+  width: 20%;
+  height: 38%;
+  border-radius: 3px;
+  background: #ffd38a;
+}
+
+.word-chest-coins {
+  position: absolute;
+  inset: -6% 0 auto;
+  z-index: 2;
+  color: #fff4a8;
+  text-align: center;
+  font-size: clamp(28px, calc(var(--piece) * 0.65), 57px);
+  opacity: 0;
+}
+
+.word-treasure.is-complete .word-chest-lid { transform: translateY(-14%) rotate(-18deg); }
+
+.word-treasure.is-complete .word-chest-coins {
+  opacity: 1;
+  animation: word-chest-sparkle 710ms ease 180ms both;
+}
+
+@keyframes word-chest-sparkle {
+  from { transform: translateY(30%) scale(0.35); opacity: 0; }
+  74% { transform: translateY(-12%) scale(1.18); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .word-rocket.is-complete .word-rocket-art,
+  .word-flower,
+  .word-garden.is-complete .word-pieces,
+  .word-treasure.is-complete .word-chest-coins { animation: none; }
+
+  .word-chest-lid { transition: none; }
 }
 
 /* Read and Match ------------------------------------------------------ */

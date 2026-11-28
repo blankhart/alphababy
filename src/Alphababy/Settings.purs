@@ -18,7 +18,7 @@ import Data.Maybe (Maybe(..))
 import Data.Set (Set)
 import Data.Set as Set
 
-type WordGames = { potions :: Boolean, train :: Boolean, pictureMatch :: Boolean }
+type WordGames = { building :: Boolean, pictureMatch :: Boolean }
 
 type Settings =
   { childName :: String
@@ -41,7 +41,7 @@ defaultSettings =
   , soundEffects: true
   , motionSpeed: 1.0
   , writing: true
-  , wordGames: { potions: true, train: true, pictureMatch: true }
+  , wordGames: { building: true, pictureMatch: true }
   , disabledGroups: Set.empty
   , disabledSkills: Set.empty
   , extraSightWords: []

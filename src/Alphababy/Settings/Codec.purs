@@ -78,7 +78,9 @@ type SettingsV3Fields r =
   | r
   )
 
-type SettingsV4 = Record (SettingsV3Fields (wordGames :: WordGames))
+type SettingsV4 = Record (SettingsV3Fields (wordGames :: { potions :: Boolean, train :: Boolean, pictureMatch :: Boolean }))
+
+type SettingsV5 = Record (SettingsV3Fields (wordGames :: WordGames))
 
 type SkillStatsV2 =
   { mastery :: Number
@@ -87,12 +89,12 @@ type SkillStatsV2 =
   }
 
 currentVersion :: Int
-currentVersion = 4
+currentVersion = 5
 
 encode :: Saved -> Json
 encode { settings, progress } = encodeJson stored
   where
-  stored :: Stored SettingsV4 SkillStats
+  stored :: Stored SettingsV5 SkillStats
   stored =
     { version: currentVersion
     , settings:
@@ -128,7 +130,8 @@ decode json = do
       v2 :: Stored SettingsV2 SkillStatsV2 <- decodeJson json
       pure (migrateV3 (migrateV2 v2))
     3 -> map migrateV3 (decodeJson json)
-    4 -> decodeJson json
+    4 -> map migrateV4 (decodeJson json)
+    5 -> decodeJson json
     _ -> Left (UnexpectedValue json)
   pure
     { settings:
@@ -183,9 +186,9 @@ migrateV2 stored = stored
   where
   s = stored.settings
 
-migrateV3 :: Stored SettingsV3 SkillStats -> Stored SettingsV4 SkillStats
+migrateV3 :: Stored SettingsV3 SkillStats -> Stored SettingsV5 SkillStats
 migrateV3 stored = stored
-  { version = 4
+  { version = 5
   , settings =
       { childName: s.childName
       , voiceUri: s.voiceUri
@@ -201,3 +204,11 @@ migrateV3 stored = stored
   }
   where
   s = stored.settings
+
+migrateV4 :: Stored SettingsV4 SkillStats -> Stored SettingsV5 SkillStats
+migrateV4 stored = stored
+  { version = 5
+  , settings = stored.settings { wordGames = { building: old.potions || old.train, pictureMatch: old.pictureMatch } }
+  }
+  where
+  old = stored.settings.wordGames
