@@ -1,5 +1,6 @@
 module Alphababy.Settings
   ( Settings
+  , WordGames
   , defaultSettings
   , curriculumOptions
   , enabledSkills
@@ -17,6 +18,8 @@ import Data.Maybe (Maybe(..))
 import Data.Set (Set)
 import Data.Set as Set
 
+type WordGames = { potions :: Boolean, train :: Boolean, pictureMatch :: Boolean }
+
 type Settings =
   { childName :: String
   , voiceUri :: Maybe String
@@ -24,6 +27,7 @@ type Settings =
   , soundEffects :: Boolean
   , motionSpeed :: Number
   , writing :: Boolean
+  , wordGames :: WordGames
   , disabledGroups :: Set Group
   , disabledSkills :: Set SkillId
   , extraSightWords :: Array String
@@ -37,6 +41,7 @@ defaultSettings =
   , soundEffects: true
   , motionSpeed: 1.0
   , writing: true
+  , wordGames: { potions: true, train: true, pictureMatch: true }
   , disabledGroups: Set.empty
   , disabledSkills: Set.empty
   , extraSightWords: []

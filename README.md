@@ -38,8 +38,12 @@ to skip ahead, and resetting progress.
   the round either way.
 - Word-building rounds say and picture a short word. She taps its letters
   in order to fill potion bottles and help a sick dragon, or fill train cars
-  and send the train on its way. These rounds are part of **Reading words**
-  and appear on rounds four and eight of each ten-round cycle.
+  and send the train on its way. Potions and trains appear on rounds four
+  and eight of each ten-round cycle.
+- Read and Match shows a short word and four pictures. She sounds it out
+  and taps the matching picture. The game appears on rounds two and six
+  and rotates through all five short vowels. Each game has its own switch
+  in **Word games** and uses words enabled under **Reading words**.
 - Between rounds she gets a sticker and stars, and sees a panel of
   everything she's learning (pink) and has mastered (gold crowns).
 - About 230 items in 15 groups: big/little letters and matching pairs,

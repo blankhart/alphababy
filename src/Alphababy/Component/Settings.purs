@@ -61,6 +61,9 @@ data Action
   | ToggleSound
   | SetMotionSpeed String
   | ToggleWriting
+  | TogglePotions
+  | ToggleTrain
+  | TogglePictureMatch
   | ToggleGroup Group
   | ToggleSkill SkillId
   | Expand Group
@@ -93,8 +96,8 @@ component =
           , HH.button [ HP.class_ (H.ClassName "done-button"), HE.onClick \_ -> Done ] [ HH.text "Done" ]
           ]
       , section "How it works"
-          [ HH.p_ [ HH.text "Tap ▶ and hand the device over. Instructions are spoken aloud. Each round asks her to find every ball that matches (a letter, a sound, a number, a word…). Right taps burst into sparkles; wrong ones get grumpy and speed up. After 12 seconds without progress the answers glow." ]
-          , HH.p_ [ HH.text "The game tracks how well each item is known. It keeps at most four new things in rotation, introduces the next item (in phonics order, starting with s a t p i n) as each is mastered, and brings mastered items back now and then for review. Every fifth round is a sparkle party with nothing to get wrong." ]
+          [ HH.p_ [ HH.text "Tap ▶ and hand the device over. Instructions are spoken aloud. In ball rounds, right taps burst into sparkles and wrong ones speed up. In word rounds, she spells a word or reads it and matches a picture." ]
+          , HH.p_ [ HH.text "The game tracks how well each item is known. It keeps at most four new things in rotation, introduces the next item (in phonics order, starting with s a t p i n) as each is mastered, and brings mastered items back now and then for review. Every tenth round is a sparkle party." ]
           , HH.p_ [ HH.text "For true full-screen play, add this page to the home screen (Share → Add to Home Screen on iPhone/iPad; ⋮ → Install app on Android/Chrome)." ]
           , HH.p_ [ HH.text ("Rounds played: " <> show input.progress.rounds <> " · Stars: " <> show input.progress.stars <> " · Items started: " <> show unlocked <> " · Mastered: " <> show mastered) ]
           ]
@@ -146,6 +149,12 @@ component =
               , HH.text " Tracing and writing rounds (letters and numbers she has met: she traces them with a finger, then writes them freehand once tracing goes well; one retry per round)"
               ]
           ]
+      , section "Word games"
+          [ HH.p_ [ HH.text "These rounds use words enabled under Reading words below." ]
+          , gameSwitch "Read and Match" s.wordGames.pictureMatch TogglePictureMatch
+          , gameSwitch "Potion Words" s.wordGames.potions TogglePotions
+          , gameSwitch "Word Train" s.wordGames.train ToggleTrain
+          ]
       , section "What to practise"
           ( [ HH.p_ [ HH.text "Untick a group to leave it out. Open a group to switch individual items on or off (crossed-out items are off). ★ = mastered, ● = learning, ○ = not started, ✏️ = writes it. “Mark learned” skips ahead if she already knows a group." ] ]
               <> map (groupSettings input expanded) Content.allGroups
@@ -166,6 +175,12 @@ component =
 
   section title body =
     HH.section [ HP.class_ (H.ClassName "settings-section") ] ([ HH.h2_ [ HH.text title ] ] <> body)
+
+  gameSwitch label checked action =
+    HH.label [ HP.class_ (H.ClassName "check") ]
+      [ HH.input [ HP.type_ HP.InputCheckbox, HP.checked checked, HE.onChange (const action) ]
+      , HH.text label
+      ]
 
   groupSettings input expanded group = do
     let
@@ -220,6 +235,9 @@ component =
     SetMotionSpeed raw -> for_ (Number.fromString raw) \speed -> updateSettings _ { motionSpeed = speed }
     ToggleSound -> updateSettings \s -> s { soundEffects = not s.soundEffects }
     ToggleWriting -> updateSettings \s -> s { writing = not s.writing }
+    TogglePotions -> updateSettings \s -> s { wordGames { potions = not s.wordGames.potions } }
+    ToggleTrain -> updateSettings \s -> s { wordGames { train = not s.wordGames.train } }
+    TogglePictureMatch -> updateSettings \s -> s { wordGames { pictureMatch = not s.wordGames.pictureMatch } }
     ToggleGroup group -> updateSettings (Settings.toggleGroup group)
     ToggleSkill id -> updateSettings (Settings.toggleSkill id)
     Expand group -> H.modify_ \st -> st { expanded = if Set.member group st.expanded then Set.delete group st.expanded else Set.insert group st.expanded }

@@ -15,7 +15,7 @@ module Alphababy.Progress
   , roundScore
   , recordRound
   , recordWriting
-  , recordBuilding
+  , recordWordGame
   , canWrite
   , recordParty
   , markLearned
@@ -206,8 +206,8 @@ recordWriting result sticker progress = do
 recordParty :: String -> Progress -> Progress
 recordParty = recordReward 1
 
-recordBuilding :: Boolean -> String -> Progress -> Progress
-recordBuilding firstTry = recordReward (if firstTry then 2 else 1)
+recordWordGame :: Boolean -> String -> Progress -> Progress
+recordWordGame firstTry = recordReward (if firstTry then 2 else 1)
 
 recordReward :: Int -> String -> Progress -> Progress
 recordReward stars sticker progress = progress

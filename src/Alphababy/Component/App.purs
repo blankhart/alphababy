@@ -14,6 +14,7 @@ import Alphababy.Chimes as Chimes
 import Alphababy.Component.Building as Building
 import Alphababy.Component.Game as Game
 import Alphababy.Component.Hold as Hold
+import Alphababy.Component.Reading as Reading
 import Alphababy.Component.Settings as SettingsComponent
 import Alphababy.Component.Writing as Writing
 import Alphababy.Content (Skill)
@@ -71,6 +72,7 @@ data Action
   | GameOutput Game.Output
   | WritingOutput Writing.Output
   | BuildingOutput Building.Output
+  | ReadingOutput Reading.Output
   | OpenSettings
   | SettingsOutput SettingsComponent.Output
 
@@ -78,6 +80,7 @@ type Slots =
   ( game :: H.Slot Game.Query Game.Output Int
   , writing :: H.Slot Writing.Query Writing.Output Int
   , building :: H.Slot Building.Query Building.Output Int
+  , reading :: H.Slot Reading.Query Reading.Output Int
   , settings :: H.Slot SettingsComponent.Query SettingsComponent.Output Unit
   , hold :: H.Slot Hold.Query Hold.Output Unit
   )
@@ -137,6 +140,15 @@ component =
         , greeting: if state.sessionRounds == 0 then greeting state else ""
         }
         BuildingOutput
+    Playing (Read plan) ->
+      HH.slot (Proxy :: _ "reading") state.round Reading.component
+        { plan
+        , speech: speechOptions state
+        , audio: if state.settings.soundEffects then state.audio else Nothing
+        , seed: Random.seedToInt state.seed
+        , greeting: if state.sessionRounds == 0 then greeting state else ""
+        }
+        ReadingOutput
     Resting rest ->
       HH.div
         [ HP.class_ (H.ClassName "screen rest-screen") ]
@@ -228,7 +240,11 @@ component =
 
     BuildingOutput output -> case output of
       Building.Quit -> quit
-      Building.Finished firstTry -> finishRound Nothing (Progress.recordBuilding firstTry)
+      Building.Finished firstTry -> finishRound Nothing (Progress.recordWordGame firstTry)
+
+    ReadingOutput output -> case output of
+      Reading.Quit -> quit
+      Reading.Finished firstTry -> finishRound Nothing (Progress.recordWordGame firstTry)
 
     OpenSettings -> do
       liftEffect Speech.cancel
@@ -257,7 +273,8 @@ component =
     let
       enabled = Settings.enabledSkills state.settings state.skills
       progress = Progress.refreshUnlocks enabled state.progress
-      generated = Random.runGen (Round.planActivity { writing: state.settings.writing } enabled progress state.lastTheme) state.seed
+      options = { writing: state.settings.writing, wordGames: state.settings.wordGames }
+      generated = Random.runGen (Round.planActivity options enabled progress state.lastTheme) state.seed
     case generated.value of
       Nothing -> do
         liftEffect (Speech.say (speechOptions state) "Ask a grown-up to turn on some games!")
@@ -269,8 +286,7 @@ component =
           , screen = Playing activity
           , lastTheme = case activity of
               Hunt plan -> Just plan.theme
-              Draw _ -> state.lastTheme
-              Build _ -> state.lastTheme
+              _ -> state.lastTheme
           , round = state.round + 1
           }
 
