@@ -20,9 +20,7 @@ import Alphababy.Round as Round
 import Alphababy.UI.Word as WordUI
 import Data.Array as Array
 import Data.Foldable (for_)
-import Data.Maybe (Maybe(..), isJust, maybe)
-import Data.Set (Set)
-import Data.Set as Set
+import Data.Maybe (Maybe(..), maybe)
 import Data.Time.Duration (Milliseconds(..))
 import Effect (Effect)
 import Effect.Aff (delay)
@@ -54,10 +52,10 @@ data Query a
 
 type State =
   { input :: Input
-  , filled :: Set Int
+  , placed :: Int
   , wrong :: Maybe String
   , misses :: Int
-  , hint :: Maybe Int
+  , hint :: Boolean
   , firstTry :: Boolean
   , hintTimer :: Maybe H.ForkId
   , status :: String
@@ -77,10 +75,10 @@ component :: forall m. MonadAff m => H.Component Query Input Output m
 component = H.mkComponent
   { initialState: \input ->
       { input
-      , filled: Set.empty
+      , placed: 0
       , wrong: Nothing
       , misses: 0
-      , hint: Nothing
+      , hint: false
       , firstTry: true
       , hintTimer: Nothing
       , status: ""
@@ -96,7 +94,7 @@ render state =
     ]
     [ HH.header [ HP.class_ (H.ClassName "word-heading") ]
         [ HH.h1_ [ HH.text scene.title ]
-        , HH.p_ [ HH.text "Tap the letters that spell the word." ]
+        , HH.p_ [ HH.text "Tap the letters in order." ]
         ]
     , HH.div [ HP.class_ (H.ClassName "word-stage") ]
         [ HH.div [ HP.class_ (H.ClassName "word-stage-top") ]
@@ -134,6 +132,7 @@ render state =
   where
   plan = state.input.plan
   complete = completed state
+  remaining = Array.drop state.placed plan.letters
   scene = themeDetails plan.theme
   engine =
     if plan.theme == Train then
@@ -146,10 +145,10 @@ render state =
           ( map H.ClassName
               ( [ "word-tile" ]
                   <> (if state.wrong == Just letter then [ "is-wrong" ] else [])
-                  <> (if (state.hint >>= Array.index plan.letters) == Just letter then [ "is-hint" ] else [])
+                  <> (if state.hint && nextLetter state == Just letter then [ "is-hint" ] else [])
               )
           )
-      , HP.disabled (complete || (Array.elem letter plan.letters && openSlot (_ == letter) state == Nothing))
+      , HP.disabled (complete || (Array.elem letter plan.letters && not (Array.elem letter remaining)))
       , HE.onClick (const (Pick letter))
       , HE.handler (EventType "animationend") (const (ClearMistake letter))
       ]
@@ -162,11 +161,11 @@ piece state index letter =
         ( map H.ClassName
             ( [ "word-piece" ]
                 <> (if filled then [ "is-filled" ] else [])
-                <> (if state.hint == Just index then [ "is-hint" ] else [])
+                <> (if next then [ if state.hint then "is-hint" else "is-next" ] else [])
             )
         )
     , HP.attr (HH.AttrName "role") "img"
-    , ARIA.label ("Slot " <> show (index + 1) <> if filled then ", " <> letter else ", empty")
+    , ARIA.label ("Slot " <> show (index + 1) <> if filled then ", " <> letter else if next then ", next" else ", empty")
     ]
     [ HH.span [ HP.class_ (H.ClassName "word-piece-glyph") ] [ HH.text (if filled then letter else "") ]
     , if filled && state.input.plan.theme == Garden then
@@ -176,7 +175,8 @@ piece state index letter =
     , if filled then WordUI.sparkles else HH.text ""
     ]
   where
-  filled = Set.member index state.filled
+  filled = index < state.placed
+  next = index == state.placed
 
 themeDetails :: BuildingTheme -> { title :: String, className :: String, success :: String }
 themeDetails = case _ of
@@ -216,11 +216,10 @@ sceneArt theme complete = case theme of
       ]
 
 completed :: State -> Boolean
-completed state = Set.size state.filled == Array.length state.input.plan.letters
+completed state = state.placed == Array.length state.input.plan.letters
 
-openSlot :: (String -> Boolean) -> State -> Maybe Int
-openSlot matches state = Array.findIndex identity
-  (Array.mapWithIndex (\index letter -> matches letter && not (Set.member index state.filled)) state.input.plan.letters)
+nextLetter :: State -> Maybe String
+nextLetter state = Array.index state.input.plan.letters state.placed
 
 handleAction :: forall m. MonadAff m => Action -> H.HalogenM State Action Slots Output m Unit
 handleAction = case _ of
@@ -231,9 +230,9 @@ handleAction = case _ of
   Repeat -> do
     state <- H.get
     unless (completed state) do
-      case state.hint >>= Array.index state.input.plan.letters of
-        Just letter -> say ("The word is " <> state.input.plan.word <> ". " <> hintLine letter)
-        Nothing -> say state.input.plan.prompt
+      case nextLetter state of
+        Just letter | state.hint -> say ("The word is " <> state.input.plan.word <> ". " <> hintLine letter)
+        _ -> say state.input.plan.prompt
       startHintTimer
   Exit -> do
     liftEffect Speech.cancel
@@ -243,36 +242,33 @@ handleAction = case _ of
     H.raise (Finished firstTry)
   Pick letter -> do
     state <- H.get
-    unless (completed state) do
-      case openSlot (_ == letter) state of
-        Just index -> place index letter
-        Nothing | not (Array.elem letter state.input.plan.letters) -> do
-          H.modify_ _
-            { wrong = Just letter, misses = state.misses + 1, firstTry = false, status = "Try a different letter." }
-          playSound Chimes.mistake
-          if state.misses > 0 || isJust state.hint then do
-            stopHintTimer
-            current <- H.get
-            for_ (openSlot (const true) current) giveHint
-          else do
-            say ("Try a different letter. The word is " <> state.input.plan.word <> ".")
-            startHintTimer
-        _ -> pure unit
+    for_ (nextLetter state) \expected ->
+      if letter == expected then place letter
+      else do
+        H.modify_ _
+          { wrong = Just letter, misses = state.misses + 1, firstTry = false, status = "Try a different letter for this spot." }
+        playSound Chimes.mistake
+        if state.misses > 0 || state.hint then do
+          stopHintTimer
+          giveHint
+        else do
+          say ("Try a different letter for this spot. The word is " <> state.input.plan.word <> ".")
+          startHintTimer
   ClearMistake letter -> do
     wrong <- H.gets _.wrong
     when (wrong == Just letter) (H.modify_ _ { wrong = Nothing })
 
-place :: forall m. MonadAff m => Int -> String -> H.HalogenM State Action Slots Output m Unit
-place index letter = do
+place :: forall m. MonadAff m => String -> H.HalogenM State Action Slots Output m Unit
+place letter = do
   state <- H.get
   let
-    filled = Set.insert index state.filled
-    complete = Set.size filled == Array.length state.input.plan.letters
+    placed = state.placed + 1
+    complete = placed == Array.length state.input.plan.letters
     status =
       if complete then "You spelled " <> state.input.plan.word <> "!"
-      else letter <> " fits in slot " <> show (index + 1) <> "."
-  H.modify_ _ { filled = filled, wrong = Nothing, misses = 0, hint = Nothing, status = status }
-  playSound (Chimes.found (Set.size state.filled))
+      else letter <> " fits in slot " <> show placed <> "."
+  H.modify_ _ { placed = placed, wrong = Nothing, misses = 0, hint = false, status = status }
+  playSound (Chimes.found state.placed)
   if complete then do
     stopHintTimer
     { emitter, listener } <- liftEffect HS.create
@@ -287,12 +283,11 @@ startHintTimer :: forall m. MonadAff m => H.HalogenM State Action Slots Output m
 startHintTimer = do
   stopHintTimer
   state <- H.get
-  unless (completed state || isJust state.hint) do
+  unless (completed state || state.hint) do
     timer <- H.fork do
       H.liftAff (delay (Milliseconds 12000.0))
       H.modify_ _ { hintTimer = Nothing }
-      current <- H.get
-      for_ (openSlot (const true) current) giveHint
+      giveHint
     H.modify_ _ { hintTimer = Just timer }
 
 stopHintTimer :: forall m. MonadAff m => H.HalogenM State Action Slots Output m Unit
@@ -302,13 +297,13 @@ stopHintTimer = do
   H.modify_ _ { hintTimer = Nothing }
 
 hintLine :: String -> String
-hintLine letter = "Try tapping " <> Content.letterName letter <> "."
+hintLine letter = "Try tapping " <> Content.letterName letter <> " next."
 
-giveHint :: forall m. MonadAff m => Int -> H.HalogenM State Action Slots Output m Unit
-giveHint index = do
+giveHint :: forall m. MonadAff m => H.HalogenM State Action Slots Output m Unit
+giveHint = do
   state <- H.get
-  for_ (Array.index state.input.plan.letters index) \letter -> do
-    H.modify_ _ { hint = Just index, firstTry = false, status = "Try " <> letter <> " in slot " <> show (index + 1) <> "." }
+  for_ (nextLetter state) \letter -> do
+    H.modify_ _ { hint = true, firstTry = false, status = "Try " <> letter <> " in slot " <> show (state.placed + 1) <> "." }
     say (hintLine letter)
 
 celebrate :: forall m. MonadAff m => Effect Unit -> H.HalogenM State Action Slots Output m Unit
