@@ -181,7 +181,7 @@ testCodec = do
       , voiceUri = Just "voice-1"
       , motionSpeed = 0.6
       , writing = false
-      , wordGames = { potions: false, train: true, pictureMatch: false }
+      , wordGames = { building: false, pictureMatch: true }
       }
     progress = Progress.recordWriting { skill: SkillId "cap:s", score: 0.8, traced: true, firstTry: true } "🦋"
       (Progress.recordRound { skill: SkillId "cap:s", found: 2, mistakes: 1, hinted: false } "🦄" Progress.emptyProgress)
@@ -231,7 +231,7 @@ testCodec = do
       assert' "version 2 settings migrate" (decoded.settings.motionSpeed == 1.5 && decoded.settings.writing == Settings.defaultSettings.writing)
       assert' "version 2 progress migrates" (Progress.statsFor (SkillId "cap:s") decoded.progress == Just { mastery: 0.5, rounds: 2, lastRound: 1, writing: 0.0 })
   let
-    v3 = encodeJson
+    v3 =
       { version: 3
       , settings:
           { childName: "Mia"
@@ -246,12 +246,31 @@ testCodec = do
           }
       , progress: { skills: Object.empty :: Object Progress.SkillStats, rounds: 7, lastSkill: (Nothing :: Maybe String), stars: 2, stickers: [ "⭐" ] }
       }
-  case Codec.decode v3 of
+  case Codec.decode (encodeJson v3) of
     Left _ -> assert' "version 3 data decodes" false
     Right decoded -> do
       assert' "version 3 gets the default word game switches" (decoded.settings.wordGames == Settings.defaultSettings.wordGames)
       assert' "version 3 keeps word restrictions and rewards"
         (not (Settings.isGroupEnabled decoded.settings Words) && Set.member (SkillId "word:cat") decoded.settings.disabledSkills && decoded.progress.rounds == 7 && decoded.progress.stickers == [ "⭐" ])
+  for_ [ Tuple false false, Tuple true false, Tuple false true, Tuple true true ] \(Tuple potions train) -> do
+    let
+      settingsV4 =
+        { childName: v3.settings.childName
+        , voiceUri: v3.settings.voiceUri
+        , speechRate: v3.settings.speechRate
+        , soundEffects: v3.settings.soundEffects
+        , motionSpeed: v3.settings.motionSpeed
+        , writing: v3.settings.writing
+        , disabledGroups: v3.settings.disabledGroups
+        , disabledSkills: v3.settings.disabledSkills
+        , extraSightWords: v3.settings.extraSightWords
+        , wordGames: { potions, train, pictureMatch: false }
+        }
+    case Codec.decode (encodeJson { version: 4, settings: settingsV4, progress: v3.progress }) of
+      Left _ -> assert' "version 4 data decodes" false
+      Right decoded ->
+        assert' "version 4 groups the build games and preserves the independent matching switch"
+          (decoded.settings.wordGames == { building: potions || train, pictureMatch: false } && decoded.progress.rounds == 7)
 
 -- | The template for a glyph, or an empty one (failing the tests that use it).
 templateOf :: String -> Template
@@ -363,12 +382,15 @@ testBuilding = do
       Just (Build plan) -> Just plan.theme
       _ -> Nothing
     tray = Random.evalGen (Round.planBuilding Potions (onlyWord "pup")) seed
-  assert' "round four is potions" (theme (activity skills 3) == Just Potions)
-  assert' "round eight is the train" (theme (activity skills 7) == Just Train)
-  assert' "Potion Words can be turned off independently"
-    (theme (activityAt (Settings.defaultSettings.wordGames { potions = false }) skills 3) == Nothing)
-  assert' "Word Train can be turned off independently"
-    (theme (activityAt (Settings.defaultSettings.wordGames { train = false }) skills 7) == Nothing)
+  let
+    buildRounds = [ 3, 7, 13, 17, 23, 27 ]
+    disabled = activityAt (Settings.defaultSettings.wordGames { building = false }) skills
+  assert' "all five word-building scenes rotate through the same scheduled slots"
+    (map (theme <<< activity skills) buildRounds == map Just [ Potions, Train, Rocket, Garden, Treasure, Potions ])
+  assert' "Word Building switches off all five scenes together" (all ((_ == Nothing) <<< theme <<< disabled) buildRounds)
+  assert' "turning off Word Building keeps Read and Match" case disabled 1 of
+    Just (Read _) -> true
+    _ -> false
   assert' "word building does not replace the sparkle party" case activity skills 9 of
     Just (Hunt { kind: Party }) -> true
     _ -> false

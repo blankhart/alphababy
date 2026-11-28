@@ -61,8 +61,7 @@ data Action
   | ToggleSound
   | SetMotionSpeed String
   | ToggleWriting
-  | TogglePotions
-  | ToggleTrain
+  | ToggleBuilding
   | TogglePictureMatch
   | ToggleGroup Group
   | ToggleSkill SkillId
@@ -152,8 +151,7 @@ component =
       , section "Word games"
           [ HH.p_ [ HH.text "These rounds use words enabled under Reading words below." ]
           , gameSwitch "Read and Match" s.wordGames.pictureMatch TogglePictureMatch
-          , gameSwitch "Potion Words" s.wordGames.potions TogglePotions
-          , gameSwitch "Word Train" s.wordGames.train ToggleTrain
+          , gameSwitch "Word Building" s.wordGames.building ToggleBuilding
           ]
       , section "What to practise"
           ( [ HH.p_ [ HH.text "Untick a group to leave it out. Open a group to switch individual items on or off (crossed-out items are off). ★ = mastered, ● = learning, ○ = not started, ✏️ = writes it. “Mark learned” skips ahead if she already knows a group." ] ]
@@ -235,8 +233,7 @@ component =
     SetMotionSpeed raw -> for_ (Number.fromString raw) \speed -> updateSettings _ { motionSpeed = speed }
     ToggleSound -> updateSettings \s -> s { soundEffects = not s.soundEffects }
     ToggleWriting -> updateSettings \s -> s { writing = not s.writing }
-    TogglePotions -> updateSettings \s -> s { wordGames { potions = not s.wordGames.potions } }
-    ToggleTrain -> updateSettings \s -> s { wordGames { train = not s.wordGames.train } }
+    ToggleBuilding -> updateSettings \s -> s { wordGames { building = not s.wordGames.building } }
     TogglePictureMatch -> updateSettings \s -> s { wordGames { pictureMatch = not s.wordGames.pictureMatch } }
     ToggleGroup group -> updateSettings (Settings.toggleGroup group)
     ToggleSkill id -> updateSettings (Settings.toggleSkill id)

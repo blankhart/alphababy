@@ -210,6 +210,9 @@ planWriting progress skill = do
 data BuildingTheme
   = Potions
   | Train
+  | Rocket
+  | Garden
+  | Treasure
 
 derive instance Eq BuildingTheme
 
@@ -229,6 +232,9 @@ planBuilding theme enabled = do
     preferredLength = case theme of
       Potions -> 3
       Train -> 4
+      Rocket -> 4
+      Garden -> 3
+      Treasure -> 4
     preferred = Array.filter (\entry -> CodeUnits.length entry.word == preferredLength) words
     pool = if Array.null preferred then words else preferred
   for (NonEmptyArray.fromArray pool) \choices -> do
@@ -243,9 +249,12 @@ planBuilding theme enabled = do
       job = case theme of
         Potions -> "Fill the potion bottles to help the dragon. "
         Train -> "Fill the cars to send the train on its way. "
+        Rocket -> "Fill the fuel cells to launch the rocket. "
+        Garden -> "Fill the pots to grow the flowers. "
+        Treasure -> "Fill the locks to open the treasure chest. "
     extras <- map (Array.take 2) (Random.shuffle distractors)
     tiles <- Random.shuffle (needed <> extras)
-    pure { theme, word, picture, letters, tiles, prompt: job <> "Tap the letters to spell " <> word <> ". " <> word <> "." }
+    pure { theme, word, picture, letters, tiles, prompt: job <> "Drag the letters into their places to spell " <> word <> ". " <> word <> "." }
 
 type ReadingPlan =
   { target :: PictureWord
@@ -298,16 +307,17 @@ planActivity options enabled progress lastTheme
   | otherwise =
       case progress.rounds `mod` 10 of
         1 | options.wordGames.pictureMatch -> readOrPractice (2 * block)
-        3 | options.wordGames.potions -> buildOrPractice Potions
+        3 | options.wordGames.building -> buildOrPractice (2 * block)
         5 | options.wordGames.pictureMatch -> readOrPractice (2 * block + 1)
-        7 | options.wordGames.train -> buildOrPractice Train
+        7 | options.wordGames.building -> buildOrPractice (2 * block + 1)
         _ -> practice
       where
       block = progress.rounds / 10
 
       readOrPractice index = planReading index enabled >>= maybe practice (pure <<< Just <<< Read)
 
-      buildOrPractice theme = planBuilding theme enabled >>= maybe practice (pure <<< Just <<< Build)
+      buildOrPractice index =
+        planBuilding (buildingThemeAt index) enabled >>= maybe practice (pure <<< Just <<< Build)
 
       practice = do
         skill <- Progress.chooseSkill enabled progress
@@ -315,3 +325,9 @@ planActivity options enabled progress lastTheme
         flip traverse skill \s -> case planWriting progress s of
           Just plan | options.writing && write -> pure (Draw plan)
           _ -> map Hunt (planLesson enabled progress lastTheme s)
+
+buildingThemeAt :: Int -> BuildingTheme
+buildingThemeAt index =
+  maybe Potions identity (Array.index themes (index `mod` Array.length themes))
+  where
+  themes = [ Potions, Train, Rocket, Garden, Treasure ]
