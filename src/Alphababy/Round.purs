@@ -254,7 +254,7 @@ planBuilding theme enabled = do
         Treasure -> "Fill the locks to open the treasure chest. "
     extras <- map (Array.take 2) (Random.shuffle distractors)
     tiles <- Random.shuffle (needed <> extras)
-    pure { theme, word, picture, letters, tiles, prompt: job <> "Drag the letters into their places to spell " <> word <> ". " <> word <> "." }
+    pure { theme, word, picture, letters, tiles, prompt: job <> "Tap the letters to spell " <> word <> ". " <> word <> "." }
 
 type ReadingPlan =
   { target :: PictureWord

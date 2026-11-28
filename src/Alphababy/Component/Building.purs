@@ -7,8 +7,6 @@ module Alphababy.Component.Building
 
 import Prelude
 
-import Alphababy.Capability.Pointer (Point)
-import Alphababy.Capability.Pointer as Pointer
 import Alphababy.Capability.Sound (Audio)
 import Alphababy.Capability.Sound as Sound
 import Alphababy.Capability.Speech (SpeechOptions)
@@ -37,10 +35,7 @@ import Halogen.HTML.Properties as HP
 import Halogen.HTML.Properties.ARIA as ARIA
 import Halogen.Subscription as HS
 import Type.Proxy (Proxy(..))
-import Web.Event.Event (Event, EventType(..))
-import Web.HTML.HTMLElement as HTMLElement
-import Web.UIEvent.MouseEvent as MouseEvent
-import Web.UIEvent.UIEvent as UIEvent
+import Web.Event.Event (EventType(..))
 
 type Input =
   { plan :: BuildingPlan
@@ -57,21 +52,10 @@ data Output
 data Query :: Type -> Type
 data Query a
 
-foreign import slotAt :: Point -> Effect Int
-
-type Drag =
-  { pointer :: Int
-  , letter :: String
-  , point :: Point
-  , hover :: Int
-  }
-
 type State =
   { input :: Input
-  , drag :: Maybe Drag
-  , selected :: Maybe String
   , filled :: Set Int
-  , wrong :: Maybe { index :: Int, letter :: String }
+  , wrong :: Maybe String
   , misses :: Int
   , hint :: Maybe Int
   , firstTry :: Boolean
@@ -81,12 +65,8 @@ type State =
 
 data Action
   = Initialize
-  | StartDrag String Event
-  | MoveDrag Event
-  | DropDrag Event
-  | CancelDrag Event
-  | SelectLetter String
-  | UseSlot Int
+  | Pick String
+  | ClearMistake String
   | Repeat
   | Finish
   | Exit
@@ -97,8 +77,6 @@ component :: forall m. MonadAff m => H.Component Query Input Output m
 component = H.mkComponent
   { initialState: \input ->
       { input
-      , drag: Nothing
-      , selected: Nothing
       , filled: Set.empty
       , wrong: Nothing
       , misses: 0
@@ -115,14 +93,10 @@ render :: forall m. MonadAff m => State -> H.ComponentHTML Action Slots m
 render state =
   HH.main
     [ HP.classes (map H.ClassName ([ "game", "word-game", "word-builder", scene.className ] <> if complete then [ "is-complete" ] else []))
-    , HE.handler (EventType "pointermove") MoveDrag
-    , HE.handler (EventType "pointerup") DropDrag
-    , HE.handler (EventType "pointercancel") CancelDrag
-    , HE.handler (EventType "lostpointercapture") CancelDrag
     ]
     [ HH.header [ HP.class_ (H.ClassName "word-heading") ]
         [ HH.h1_ [ HH.text scene.title ]
-        , HH.p_ [ HH.text "Drag each letter to its spot." ]
+        , HH.p_ [ HH.text "Tap the letters that spell the word." ]
         ]
     , HH.div [ HP.class_ (H.ClassName "word-stage") ]
         [ HH.div [ HP.class_ (H.ClassName "word-stage-top") ]
@@ -153,7 +127,6 @@ render state =
         , ARIA.label "Letter choices"
         ]
         (map tile plan.tiles)
-    , maybe (HH.text "") dragTile state.drag
     , HH.div [ HP.class_ (H.ClassName "word-status"), ARIA.live "polite" ] [ HH.text state.status ]
     , WordUI.speakButton "Say it again" complete Repeat
     , HH.slot (Proxy :: _ "hold") unit Hold.component { label: "✕", title: "Hold to go home" } (const Exit)
@@ -172,45 +145,28 @@ render state =
       [ HP.classes
           ( map H.ClassName
               ( [ "word-tile" ]
-                  <> (if map _.letter state.wrong == Just letter then [ "is-wrong" ] else [])
+                  <> (if state.wrong == Just letter then [ "is-wrong" ] else [])
                   <> (if (state.hint >>= Array.index plan.letters) == Just letter then [ "is-hint" ] else [])
-                  <> (if map _.letter state.drag == Just letter then [ "is-dragging" ] else [])
               )
           )
-      , HP.ref (tileRef letter)
-      , HP.disabled complete
-      , ARIA.pressed (show (state.selected == Just letter))
-      , HE.handler (EventType "pointerdown") (StartDrag letter)
-      , HE.handler' (EventType "click") (keyboardClick (SelectLetter letter))
+      , HP.disabled (complete || (Array.elem letter plan.letters && openSlot (_ == letter) state == Nothing))
+      , HE.onClick (const (Pick letter))
+      , HE.handler (EventType "animationend") (const (ClearMistake letter))
       ]
       [ HH.text letter ]
 
-dragTile :: forall w i. Drag -> HH.HTML w i
-dragTile drag =
-  HH.div
-    [ HP.class_ (H.ClassName "word-tile word-drag-tile")
-    , HP.style ("left:" <> show drag.point.x <> "px; top:" <> show drag.point.y <> "px")
-    , ARIA.hidden "true"
-    ]
-    [ HH.text drag.letter ]
-
-piece :: forall w. State -> Int -> String -> HH.HTML w Action
+piece :: forall w i. State -> Int -> String -> HH.HTML w i
 piece state index letter =
-  HH.button
+  HH.div
     [ HP.classes
         ( map H.ClassName
             ( [ "word-piece" ]
                 <> (if filled then [ "is-filled" ] else [])
                 <> (if state.hint == Just index then [ "is-hint" ] else [])
-                <> (if map _.hover state.drag == Just index && not filled then [ "is-hovered" ] else [])
-                <> (if map _.index state.wrong == Just index then [ "is-wrong" ] else [])
             )
         )
-    , HP.ref (slotRef index)
-    , HP.attr (HH.AttrName "data-word-slot") (show index)
+    , HP.attr (HH.AttrName "role") "img"
     , ARIA.label ("Slot " <> show (index + 1) <> if filled then ", " <> letter else ", empty")
-    , HP.disabled filled
-    , HE.handler' (EventType "click") (keyboardClick (UseSlot index))
     ]
     [ HH.span [ HP.class_ (H.ClassName "word-piece-glyph") ] [ HH.text (if filled then letter else "") ]
     , if filled && state.input.plan.theme == Garden then
@@ -221,11 +177,6 @@ piece state index letter =
     ]
   where
   filled = Set.member index state.filled
-
-keyboardClick :: Action -> Event -> Maybe Action
-keyboardClick action event = do
-  click <- MouseEvent.fromEvent event
-  if UIEvent.detail (MouseEvent.toUIEvent click) == 0 then Just action else Nothing
 
 themeDetails :: BuildingTheme -> { title :: String, className :: String, success :: String }
 themeDetails = case _ of
@@ -264,18 +215,12 @@ sceneArt theme complete = case theme of
       , HP.alt ""
       ]
 
-tileRef :: String -> H.RefLabel
-tileRef letter = H.RefLabel ("tile-" <> letter)
-
-slotRef :: Int -> H.RefLabel
-slotRef index = H.RefLabel ("slot-" <> show index)
-
 completed :: State -> Boolean
 completed state = Set.size state.filled == Array.length state.input.plan.letters
 
-emptySlot :: State -> Maybe Int
-emptySlot state = Array.findIndex (not <<< flip Set.member state.filled)
-  (Array.range 0 (Array.length state.input.plan.letters - 1))
+openSlot :: (String -> Boolean) -> State -> Maybe Int
+openSlot matches state = Array.findIndex identity
+  (Array.mapWithIndex (\index letter -> matches letter && not (Set.member index state.filled)) state.input.plan.letters)
 
 handleAction :: forall m. MonadAff m => Action -> H.HalogenM State Action Slots Output m Unit
 handleAction = case _ of
@@ -296,88 +241,47 @@ handleAction = case _ of
   Finish -> do
     firstTry <- H.gets _.firstTry
     H.raise (Finished firstTry)
-  StartDrag letter event -> do
+  Pick letter -> do
     state <- H.get
-    unless (completed state || isJust state.drag) do
-      captured <- liftEffect (Pointer.capturePrimary event)
-      when captured do
-        H.modify_ _
-          { drag = Just { pointer: Pointer.pointerId event, letter, point: Pointer.position event, hover: -1 }
-          , selected = Nothing
-          , wrong = Nothing
-          }
-        stopHintTimer
-  MoveDrag event -> withDrag event \drag -> do
-    let
-      point = Pointer.position event
-    hover <- liftEffect (slotAt point)
-    H.modify_ _ { drag = Just (drag { point = point, hover = hover }) }
-  DropDrag event -> withDrag event \drag -> do
-    H.modify_ _ { drag = Nothing }
-    index <- liftEffect (slotAt (Pointer.position event))
-    place index drag.letter
-  CancelDrag event -> withDrag event \_ -> do
-    H.modify_ _ { drag = Nothing }
-    startHintTimer
-  SelectLetter letter -> do
-    state <- H.get
-    unless (isJust state.drag) do
-      for_ (emptySlot state) \index -> do
-        H.modify_ _ { selected = Just letter, wrong = Nothing, status = letter <> " picked up. Choose an empty slot." }
-        focus (slotRef index)
-  UseSlot index -> do
-    state <- H.get
-    for_ state.selected \letter -> do
-      H.modify_ _ { selected = Nothing }
-      place index letter
-      done <- H.gets completed
-      unless done (focus (tileRef letter))
-
-withDrag
-  :: forall m
-   . MonadAff m
-  => Event
-  -> (Drag -> H.HalogenM State Action Slots Output m Unit)
-  -> H.HalogenM State Action Slots Output m Unit
-withDrag event action = do
-  drag <- H.gets _.drag
-  for_ drag \active -> when (active.pointer == Pointer.pointerId event) (action active)
-
-focus :: forall m. MonadAff m => H.RefLabel -> H.HalogenM State Action Slots Output m Unit
-focus ref = H.getHTMLElementRef ref >>= flip for_ (liftEffect <<< HTMLElement.focus)
+    unless (completed state) do
+      case openSlot (_ == letter) state of
+        Just index -> place index letter
+        Nothing | not (Array.elem letter state.input.plan.letters) -> do
+          H.modify_ _
+            { wrong = Just letter, misses = state.misses + 1, firstTry = false, status = "Try a different letter." }
+          playSound Chimes.mistake
+          if state.misses > 0 || isJust state.hint then do
+            stopHintTimer
+            current <- H.get
+            for_ (openSlot (const true) current) giveHint
+          else do
+            say ("Try a different letter. The word is " <> state.input.plan.word <> ".")
+            startHintTimer
+        _ -> pure unit
+  ClearMistake letter -> do
+    wrong <- H.gets _.wrong
+    when (wrong == Just letter) (H.modify_ _ { wrong = Nothing })
 
 place :: forall m. MonadAff m => Int -> String -> H.HalogenM State Action Slots Output m Unit
 place index letter = do
   state <- H.get
-  case Array.index state.input.plan.letters index of
-    Just expected | not (Set.member index state.filled) -> do
-      stopHintTimer
-      if letter == expected then do
-        let
-          filled = Set.insert index state.filled
-          complete = Set.size filled == Array.length state.input.plan.letters
-          status =
-            if complete then "You spelled " <> state.input.plan.word <> "!"
-            else letter <> " fits in slot " <> show (index + 1) <> "."
-        H.modify_ _ { filled = filled, wrong = Nothing, misses = 0, hint = Nothing, status = status }
-        playSound (Chimes.found (Set.size state.filled))
-        if complete then do
-          { emitter, listener } <- liftEffect HS.create
-          -- Dispatch completion outside the fork, which is killed when App removes this screen.
-          void $ H.subscribe (Finish <$ emitter)
-          void $ H.fork (celebrate (HS.notify listener unit))
-        else do
-          say (Content.letterName letter <> "!")
-          startHintTimer
-      else do
-        H.modify_ _
-          { wrong = Just { index, letter }, misses = state.misses + 1, firstTry = false, status = "That letter doesn't fit there." }
-        playSound Chimes.mistake
-        if state.misses > 0 || isJust state.hint then giveHint index
-        else do
-          say ("That letter doesn't fit there. The word is " <> state.input.plan.word <> ".")
-          startHintTimer
-    _ -> startHintTimer
+  let
+    filled = Set.insert index state.filled
+    complete = Set.size filled == Array.length state.input.plan.letters
+    status =
+      if complete then "You spelled " <> state.input.plan.word <> "!"
+      else letter <> " fits in slot " <> show (index + 1) <> "."
+  H.modify_ _ { filled = filled, wrong = Nothing, misses = 0, hint = Nothing, status = status }
+  playSound (Chimes.found (Set.size state.filled))
+  if complete then do
+    stopHintTimer
+    { emitter, listener } <- liftEffect HS.create
+    -- Dispatch completion outside the fork, which is killed when App removes this screen.
+    void $ H.subscribe (Finish <$ emitter)
+    void $ H.fork (celebrate (HS.notify listener unit))
+  else do
+    say (Content.letterName letter <> "!")
+    startHintTimer
 
 startHintTimer :: forall m. MonadAff m => H.HalogenM State Action Slots Output m Unit
 startHintTimer = do
@@ -388,7 +292,7 @@ startHintTimer = do
       H.liftAff (delay (Milliseconds 12000.0))
       H.modify_ _ { hintTimer = Nothing }
       current <- H.get
-      for_ (emptySlot current) giveHint
+      for_ (openSlot (const true) current) giveHint
     H.modify_ _ { hintTimer = Just timer }
 
 stopHintTimer :: forall m. MonadAff m => H.HalogenM State Action Slots Output m Unit
@@ -398,7 +302,7 @@ stopHintTimer = do
   H.modify_ _ { hintTimer = Nothing }
 
 hintLine :: String -> String
-hintLine letter = "Try " <> Content.letterName letter <> " in the glowing spot."
+hintLine letter = "Try tapping " <> Content.letterName letter <> "."
 
 giveHint :: forall m. MonadAff m => Int -> H.HalogenM State Action Slots Output m Unit
 giveHint index = do
