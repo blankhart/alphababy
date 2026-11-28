@@ -456,8 +456,19 @@ button {
   color: #281336;
 }
 
-.word-piece.is-hint .word-piece-glyph {
+.word-piece:is(.is-next, .is-hint) .word-piece-glyph {
   border-color: #fff1a8;
+}
+
+.word-piece:is(.is-next, .is-hint) .word-piece-glyph::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #fff1a8;
+}
+
+.word-piece.is-hint .word-piece-glyph {
   background: #fff0a329;
   box-shadow: 0 0 11px #fff0a36b;
 }
