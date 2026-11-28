@@ -17,6 +17,7 @@ import Alphababy.Content as Content
 import Alphababy.Random as Random
 import Alphababy.Round (BuildingPlan, BuildingTheme(..))
 import Alphababy.Round as Round
+import Alphababy.UI.Word as WordUI
 import Data.Array as Array
 import Data.Foldable (for_)
 import Data.Maybe (Maybe(..), isJust)
@@ -78,7 +79,7 @@ component = H.mkComponent
 render :: forall m. MonadAff m => State -> H.ComponentHTML Action Slots m
 render state =
   HH.main
-    [ HP.classes (map H.ClassName [ "game", "word-builder", sceneClass ]) ]
+    [ HP.classes (map H.ClassName [ "game", "word-game", "word-builder", sceneClass ]) ]
     [ HH.header [ HP.class_ (H.ClassName "word-heading") ]
         [ HH.h1_ [ HH.text title ]
         , HH.p_ [ HH.text "Tap the letters in order." ]
@@ -115,14 +116,7 @@ render state =
         ]
         (map tile plan.tiles)
     , HH.div [ HP.class_ (H.ClassName "word-status"), ARIA.live "polite" ] [ HH.text state.status ]
-    , HH.button
-        [ HP.class_ (H.ClassName "hud-speak")
-        , HP.title "Say it again"
-        , ARIA.label "Say it again"
-        , HP.disabled complete
-        , HE.onClick \_ -> Repeat
-        ]
-        [ HH.text "🔊" ]
+    , WordUI.speakButton "Say it again" complete Repeat
     , HH.slot (Proxy :: _ "hold") unit Hold.component { label: "✕", title: "Hold to go home" } (const Exit)
     ]
   where
@@ -167,10 +161,7 @@ piece placed index letter =
     , ARIA.label ("Letter " <> show (index + 1) <> if filled then ", " <> letter else ", empty")
     ]
     [ HH.span [ HP.class_ (H.ClassName "word-piece-glyph") ] [ HH.text (if filled then letter else "") ]
-    , if filled then
-        HH.span [ HP.class_ (H.ClassName "word-sparkles"), ARIA.hidden "true" ]
-          [ HH.span_ [ HH.text "✦" ], HH.span_ [ HH.text "✦" ], HH.span_ [ HH.text "✧" ] ]
-      else HH.text ""
+    , if filled then WordUI.sparkles else HH.text ""
     ]
   where
   filled = index < placed

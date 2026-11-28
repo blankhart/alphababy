@@ -263,9 +263,9 @@ button {
   transform: scale(0.92);
 }
 
-/* Word building ------------------------------------------------------- */
+/* Word games ------------------------------------------------------- */
 
-.word-builder {
+.word-game {
   --piece: clamp(45px, min(15vw, 16dvh), 92px);
   --tile: clamp(43px, min(13.7vw, 13.9dvh), 78px);
   --piece-gap: clamp(5px, 1.4vw, 14px);
@@ -279,8 +279,8 @@ button {
   background: radial-gradient(ellipse at 50% 26%, #673884, #351651 60%, #250f38);
 }
 
-.word-builder .hud-speak,
-.word-builder .hold-button {
+.word-game .hud-speak,
+.word-game .hold-button {
   width: clamp(44px, 13vw, 64px);
   height: clamp(44px, 13vw, 64px);
   font-size: clamp(22px, 6vw, 30px);
@@ -558,16 +558,19 @@ button {
 }
 
 .word-tile:active,
-.word-clue:active { transform: translateY(3px); }
+.word-clue:active,
+.reading-picture:active { transform: translateY(3px); }
 
 .word-tile:focus-visible,
 .word-clue:focus-visible,
-.word-builder .hud-speak:focus-visible {
+.reading-picture:focus-visible,
+.word-game .hud-speak:focus-visible {
   outline: 3px solid #fff2a2;
   outline-offset: 3px;
 }
 
-.word-tile.is-wrong {
+.word-tile.is-wrong,
+.reading-picture.is-wrong {
   background: #f7aac1;
   animation: word-shake 280ms ease;
 }
@@ -631,11 +634,74 @@ button {
 
 @media (prefers-reduced-motion: reduce) {
   .word-tile.is-wrong,
+  .reading-picture.is-wrong,
   .word-sparkles span,
   .word-train .word-pieces.is-complete { animation: none; }
 
   .word-dragon img,
   .word-potions .word-piece { transition: none; }
+}
+
+/* Read and Match ------------------------------------------------------ */
+
+.word-reader .word-stage {
+  display: grid;
+  place-items: center;
+  width: min(100%, 520px);
+  min-height: clamp(80px, 22dvh, 185px);
+  padding: clamp(9px, 2dvh, 18px);
+  border-color: #b4edd3;
+  background: radial-gradient(ellipse at 50% 20%, #fcfff2, #dbf4e5 75%, #bee8d9);
+}
+
+.read-word {
+  margin: 0;
+  color: #25203f;
+  font-size: clamp(52px, min(19vw, 18dvh), 116px);
+  line-height: 1.15;
+  letter-spacing: 0.025em;
+}
+
+.read-word.is-hint span {
+  text-decoration: underline 0.065em #795825;
+  text-underline-offset: 0.14em;
+}
+
+.reading-pictures {
+  --picture-size: clamp(62px, min(19vw, 26dvh), 120px);
+  display: grid;
+  grid-template-columns: repeat(4, var(--picture-size));
+  gap: clamp(8px, 2vw, 15px);
+}
+
+.reading-picture {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: var(--picture-size);
+  aspect-ratio: 1;
+  padding: 0;
+  border: 2px solid #fff9;
+  border-radius: 24%;
+  background: linear-gradient(#fff9f0, #edc9f5);
+  box-shadow: 0 4px 0 #b480c6, 0 7px 15px #241037aa;
+  font-size: calc(var(--picture-size) * 0.56);
+  line-height: 1;
+}
+
+.reading-picture.is-right {
+  border-color: #fff2a2;
+  background: #fff5bf;
+  box-shadow: 0 4px 0 #dfaa5d, 0 0 22px #ffdb88;
+}
+
+@media (max-width: 540px) and (orientation: portrait) {
+  .word-reader .word-stage { width: min(100%, 360px); }
+
+  .reading-pictures {
+    --picture-size: clamp(75px, min(35vw, 18dvh), 126px);
+    grid-template-columns: repeat(2, var(--picture-size));
+  }
 }
 
 /* Between rounds ------------------------------------------------------ */

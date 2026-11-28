@@ -13,6 +13,8 @@ module Alphababy.Round
   , BuildingTheme(..)
   , BuildingPlan
   , planBuilding
+  , ReadingPlan
+  , planReading
   , Activity(..)
   , ActivityOptions
   , planActivity
@@ -23,12 +25,13 @@ module Alphababy.Round
 
 import Prelude
 
-import Alphababy.Content (Face(..), Label, Skill, SkillId(..), WritingRival, WritingTask)
+import Alphababy.Content (Face(..), Label, PictureWord, Skill, SkillId(..), WritingRival, WritingTask)
 import Alphababy.Content as Content
 import Alphababy.Progress (Progress)
 import Alphababy.Progress as Progress
 import Alphababy.Random (Gen)
 import Alphababy.Random as Random
+import Alphababy.Settings (WordGames)
 import Alphababy.Strokes (Template)
 import Alphababy.Strokes as Strokes
 import Data.Array as Array
@@ -36,7 +39,9 @@ import Data.Array.NonEmpty (NonEmptyArray)
 import Data.Array.NonEmpty as NonEmptyArray
 import Data.Int as Int
 import Data.Maybe (Maybe(..), maybe)
+import Data.String as String
 import Data.String.CodeUnits as CodeUnits
+import Data.String.Pattern (Pattern(..))
 import Data.Traversable (for, sequence, traverse)
 import Data.Tuple (Tuple(..))
 
@@ -220,8 +225,7 @@ type BuildingPlan =
 planBuilding :: BuildingTheme -> Array Skill -> Gen (Maybe BuildingPlan)
 planBuilding theme enabled = do
   let
-    enabledIds = map _.id enabled
-    words = Array.filter (\entry -> Array.elem (SkillId ("word:" <> entry.word)) enabledIds) Content.buildingWords
+    words = enabledWords enabled Content.buildingWords
     preferredLength = case theme of
       Potions -> 3
       Train -> 4
@@ -243,28 +247,66 @@ planBuilding theme enabled = do
     tiles <- Random.shuffle (needed <> extras)
     pure { theme, word, picture, letters, tiles, prompt: job <> "Tap the letters to spell " <> word <> ". " <> word <> "." }
 
+type ReadingPlan =
+  { target :: PictureWord
+  , choices :: Array PictureWord
+  }
+
+-- | Rotate across all five short vowels. If a vowel has no enabled words,
+-- | use those still available. Other pictures can appear as unlabelled choices.
+planReading :: Int -> Array Skill -> Gen (Maybe ReadingPlan)
+planReading roundIndex enabled = do
+  let
+    words = enabledWords enabled Content.readingWords
+    vowel = Array.index Content.shortVowels (roundIndex `mod` Array.length Content.shortVowels)
+    preferred = maybe [] (\(Tuple letter _) -> Array.filter (String.contains (Pattern letter) <<< _.word) words) vowel
+    pool = if Array.null preferred then words else preferred
+  for (NonEmptyArray.fromArray pool) \targets -> do
+    target <- Random.pick targets
+    others <- Random.shuffle (Array.filter (\entry -> entry.picture /= target.picture) Content.readingWords)
+    let
+      -- A near match gives the player a reason to sound out the whole word.
+      close = Array.take 1 (Array.filter (Content.differsByOne target.word <<< _.word) others)
+      distractors = close <> Array.take (3 - Array.length close) (Array.difference others close)
+    choices <- Random.shuffle (Array.cons target distractors)
+    pure { target, choices }
+
+enabledWords :: Array Skill -> Array PictureWord -> Array PictureWord
+enabledWords enabled =
+  let
+    ids = map _.id enabled
+  in
+    Array.filter (\entry -> Array.elem (SkillId ("word:" <> entry.word)) ids)
+
 data Activity
   = Hunt Plan
   | Draw WritingPlan
   | Build BuildingPlan
+  | Read ReadingPlan
 
-type ActivityOptions = { writing :: Boolean }
+type ActivityOptions = { writing :: Boolean, wordGames :: WordGames }
 
 -- | How often a skill that can be written gets a writing round.
 writingChance :: Number
 writingChance = 0.6
 
--- | The next round: word building on rounds four and eight of each block,
--- | a party every tenth round, and adaptive practice in the other rounds.
+-- | Word games have set places in the rotation. Disabled or unavailable games
+-- | fall back to adaptive practice. The tenth round is always a party.
 planActivity :: ActivityOptions -> Array Skill -> Progress -> Maybe Theme -> Gen (Maybe Activity)
 planActivity options enabled progress lastTheme
   | Progress.isPartyRound progress && not (Array.null enabled) = map (Just <<< Hunt) (planParty lastTheme)
   | otherwise =
       case progress.rounds `mod` 10 of
-        3 -> buildOrPractice Potions
-        7 -> buildOrPractice Train
+        1 | options.wordGames.pictureMatch -> readOrPractice (2 * block)
+        3 | options.wordGames.potions -> buildOrPractice Potions
+        5 | options.wordGames.pictureMatch -> readOrPractice (2 * block + 1)
+        7 | options.wordGames.train -> buildOrPractice Train
         _ -> practice
       where
+      block = progress.rounds / 10
+
+      readOrPractice index = planReading index enabled >>= maybe practice (pure <<< Just <<< Read)
+
       buildOrPractice theme = planBuilding theme enabled >>= maybe practice (pure <<< Just <<< Build)
 
       practice = do

@@ -23,8 +23,10 @@ import Data.Array.NonEmpty as NonEmptyArray
 import Data.Either (Either(..))
 import Data.Foldable (all, for_)
 import Data.Map as Map
-import Data.Maybe (Maybe(..), isJust)
+import Data.Maybe (Maybe(..), isJust, maybe)
 import Data.Set as Set
+import Data.String as String
+import Data.String.Pattern (Pattern(..))
 import Data.Traversable (traverse)
 import Data.Tuple (Tuple(..))
 import Effect (Effect)
@@ -51,6 +53,7 @@ main = do
   testHandwriting
   testWriting
   testBuilding
+  testReading
   testCodec
   log "All tests passed."
 
@@ -178,6 +181,7 @@ testCodec = do
       , voiceUri = Just "voice-1"
       , motionSpeed = 0.6
       , writing = false
+      , wordGames = { potions: false, train: true, pictureMatch: false }
       }
     progress = Progress.recordWriting { skill: SkillId "cap:s", score: 0.8, traced: true, firstTry: true } "🦋"
       (Progress.recordRound { skill: SkillId "cap:s", found: 2, mistakes: 1, hinted: false } "🦄" Progress.emptyProgress)
@@ -186,6 +190,7 @@ testCodec = do
     Left _ -> assert' "saved data decodes" false
     Right decoded -> do
       assert' "settings survive a save" (decoded.settings.childName == "Mia" && decoded.settings.disabledGroups == settings.disabledGroups && decoded.settings.disabledSkills == settings.disabledSkills && decoded.settings.voiceUri == settings.voiceUri && decoded.settings.motionSpeed == 0.6 && not decoded.settings.writing)
+      assert' "word game switches survive a save" (decoded.settings.wordGames == settings.wordGames)
       assert' "progress survives a save" (decoded.progress == progress)
   let
     v1 = encodeJson
@@ -225,6 +230,28 @@ testCodec = do
     Right decoded -> do
       assert' "version 2 settings migrate" (decoded.settings.motionSpeed == 1.5 && decoded.settings.writing == Settings.defaultSettings.writing)
       assert' "version 2 progress migrates" (Progress.statsFor (SkillId "cap:s") decoded.progress == Just { mastery: 0.5, rounds: 2, lastRound: 1, writing: 0.0 })
+  let
+    v3 = encodeJson
+      { version: 3
+      , settings:
+          { childName: "Mia"
+          , voiceUri: (Nothing :: Maybe String)
+          , speechRate: 0.8
+          , soundEffects: false
+          , motionSpeed: 1.5
+          , writing: false
+          , disabledGroups: [ "words" ]
+          , disabledSkills: [ "word:cat" ]
+          , extraSightWords: [] :: Array String
+          }
+      , progress: { skills: Object.empty :: Object Progress.SkillStats, rounds: 7, lastSkill: (Nothing :: Maybe String), stars: 2, stickers: [ "⭐" ] }
+      }
+  case Codec.decode v3 of
+    Left _ -> assert' "version 3 data decodes" false
+    Right decoded -> do
+      assert' "version 3 gets the default word game switches" (decoded.settings.wordGames == Settings.defaultSettings.wordGames)
+      assert' "version 3 keeps word restrictions and rewards"
+        (not (Settings.isGroupEnabled decoded.settings Words) && Set.member (SkillId "word:cat") decoded.settings.disabledSkills && decoded.progress.rounds == 7 && decoded.progress.stickers == [ "⭐" ])
 
 -- | The template for a glyph, or an empty one (failing the tests that use it).
 templateOf :: String -> Template
@@ -318,7 +345,7 @@ testWriting = do
   let
     capitals = Array.filter ((_ == CapitalLetters) <<< _.group) skills
     practised = Array.foldl (\p s -> Progress.recordRound { skill: s.id, found: 3, mistakes: 0, hinted: false } "🦄" p) Progress.emptyProgress capitals
-    activities writing = map (\seed -> Random.evalGen (Round.planActivity { writing } capitals practised Nothing) (Random.mkSeed seed)) (Array.range 1 60)
+    activities writing = map (\seed -> Random.evalGen (Round.planActivity { writing, wordGames: Settings.defaultSettings.wordGames } capitals practised Nothing) (Random.mkSeed seed)) (Array.range 1 60)
     draws = Array.length <<< Array.filter isDraw
     isDraw = case _ of
       Just (Draw _) -> true
@@ -331,15 +358,17 @@ testBuilding = do
   let
     seed = Random.mkSeed 37
     onlyWord word = Array.filter ((_ == SkillId ("word:" <> word)) <<< _.id) skills
-    activity available rounds = Random.evalGen
-      (Round.planActivity { writing: true } available (Progress.refreshUnlocks available (Progress.emptyProgress { rounds = rounds })) Nothing)
-      seed
+    activity = activityAt Settings.defaultSettings.wordGames
     theme = case _ of
       Just (Build plan) -> Just plan.theme
       _ -> Nothing
     tray = Random.evalGen (Round.planBuilding Potions (onlyWord "pup")) seed
   assert' "round four is potions" (theme (activity skills 3) == Just Potions)
   assert' "round eight is the train" (theme (activity skills 7) == Just Train)
+  assert' "Potion Words can be turned off independently"
+    (theme (activityAt (Settings.defaultSettings.wordGames { potions = false }) skills 3) == Nothing)
+  assert' "Word Train can be turned off independently"
+    (theme (activityAt (Settings.defaultSettings.wordGames { train = false }) skills 7) == Nothing)
   assert' "word building does not replace the sparkle party" case activity skills 9 of
     Just (Hunt { kind: Party }) -> true
     _ -> false
@@ -364,8 +393,44 @@ testBuilding = do
         Nothing -> false
   let
     before = Progress.refreshUnlocks skills Progress.emptyProgress
-    after = Progress.recordBuilding true "⭐" before
-    withHint = Progress.recordBuilding false "⭐" before
+    after = Progress.recordWordGame true "⭐" before
+    withHint = Progress.recordWordGame false "⭐" before
   assert' "building rewards a sticker and two stars on the first try"
     (after.rounds == 1 && after.stars == 2 && after.stickers == [ "⭐" ] && after.skills == before.skills)
   assert' "a retry or hint still earns a star" (withHint.stars == 1)
+
+activityAt :: Settings.WordGames -> Array Skill -> Int -> Maybe Activity
+activityAt wordGames enabled rounds = Random.evalGen
+  (Round.planActivity { writing: true, wordGames } enabled (Progress.refreshUnlocks enabled (Progress.emptyProgress { rounds = rounds })) Nothing)
+  (Random.mkSeed 37)
+
+testReading :: Effect Unit
+testReading = do
+  let
+    wordGames = Settings.defaultSettings.wordGames
+    reading = case _ of
+      Just (Read selected) -> Just selected
+      _ -> Nothing
+    plan = reading <<< activityAt wordGames skills
+  assert' "Read and Match runs on rounds two and six" (isJust (plan 1) && isJust (plan 5))
+  assert' "its switch skips Read and Match" (not (isJust (reading (activityAt (wordGames { pictureMatch = false }) skills 1))))
+  assert' "disabling Reading words skips picture matching"
+    (not (isJust (reading (activityAt wordGames (Array.filter ((_ /= Words) <<< _.group) skills) 1))))
+  assert' "one enabled picture word still has several picture choices" case reading (activityAt wordGames (Array.filter ((_ == SkillId "word:bus") <<< _.id) skills) 1) of
+    Just { target, choices } -> target.word == "bus" && Array.length choices == 4
+    Nothing -> false
+  let
+    vowels = map (\(Tuple vowel _) -> vowel) Content.shortVowels
+    readingRounds = [ 1, 5, 11, 15, 21 ]
+  for_ (Array.zip vowels readingRounds) \(Tuple vowel round) ->
+    assert' ("rotation covers short " <> vowel) (maybe false (String.contains (Pattern vowel) <<< _.target.word) (plan round))
+  assert' "picture words cover a range of consonants"
+    (Array.length (Array.nub (map (String.take 1 <<< _.word) Content.readingWords)) >= 15)
+  for_ Content.readingWords \word -> do
+    let
+      enabled = Array.filter ((_ == SkillId ("word:" <> word.word)) <<< _.id) skills
+      selected = Random.evalGen (Round.planReading 0 enabled) (Random.mkSeed 37)
+    assert' ("one correct picture for " <> word.word) case selected of
+      Just { target, choices } ->
+        target == word && Array.length (Array.nub (map _.picture choices)) == 4 && Array.length (Array.filter (_ == target) choices) == 1
+      Nothing -> false

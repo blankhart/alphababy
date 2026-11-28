@@ -10,7 +10,7 @@ import Prelude
 import Alphababy.Content (SkillId(..))
 import Alphababy.Content as Content
 import Alphababy.Progress (Progress, SkillStats)
-import Alphababy.Settings (Settings)
+import Alphababy.Settings (Settings, WordGames)
 import Alphababy.Settings as Settings
 import Data.Argonaut.Core (Json)
 import Data.Argonaut.Decode (JsonDecodeError(..), decodeJson, (.:))
@@ -63,8 +63,10 @@ type SettingsV2 =
   }
 
 -- | Version 3 adds `writing` to the settings and to each skill's stats.
-type SettingsV3 =
-  { childName :: String
+type SettingsV3 = Record (SettingsV3Fields ())
+
+type SettingsV3Fields r =
+  ( childName :: String
   , voiceUri :: Maybe String
   , speechRate :: Number
   , soundEffects :: Boolean
@@ -73,7 +75,10 @@ type SettingsV3 =
   , disabledGroups :: Array String
   , disabledSkills :: Array String
   , extraSightWords :: Array String
-  }
+  | r
+  )
+
+type SettingsV4 = Record (SettingsV3Fields (wordGames :: WordGames))
 
 type SkillStatsV2 =
   { mastery :: Number
@@ -82,12 +87,12 @@ type SkillStatsV2 =
   }
 
 currentVersion :: Int
-currentVersion = 3
+currentVersion = 4
 
 encode :: Saved -> Json
 encode { settings, progress } = encodeJson stored
   where
-  stored :: Stored SettingsV3 SkillStats
+  stored :: Stored SettingsV4 SkillStats
   stored =
     { version: currentVersion
     , settings:
@@ -97,6 +102,7 @@ encode { settings, progress } = encodeJson stored
         , soundEffects: settings.soundEffects
         , motionSpeed: settings.motionSpeed
         , writing: settings.writing
+        , wordGames: settings.wordGames
         , disabledGroups: map Content.groupCode (Set.toUnfoldable settings.disabledGroups)
         , disabledSkills: map (\(SkillId s) -> s) (Set.toUnfoldable settings.disabledSkills)
         , extraSightWords: settings.extraSightWords
@@ -117,11 +123,12 @@ decode json = do
   stored <- case version of
     1 -> do
       v1 :: Stored SettingsV1 SkillStatsV2 <- decodeJson json
-      pure (migrateV2 (v1 { settings = migrateV1 v1.settings }))
+      pure (migrateV3 (migrateV2 (v1 { settings = migrateV1 v1.settings })))
     2 -> do
       v2 :: Stored SettingsV2 SkillStatsV2 <- decodeJson json
-      pure (migrateV2 v2)
-    3 -> decodeJson json
+      pure (migrateV3 (migrateV2 v2))
+    3 -> map migrateV3 (decodeJson json)
+    4 -> decodeJson json
     _ -> Left (UnexpectedValue json)
   pure
     { settings:
@@ -131,6 +138,7 @@ decode json = do
         , soundEffects: stored.settings.soundEffects
         , motionSpeed: stored.settings.motionSpeed
         , writing: stored.settings.writing
+        , wordGames: stored.settings.wordGames
         , disabledGroups: Set.fromFoldable (Array.mapMaybe Content.groupFromCode stored.settings.disabledGroups)
         , disabledSkills: Set.fromFoldable (map SkillId stored.settings.disabledSkills)
         , extraSightWords: stored.settings.extraSightWords
@@ -171,6 +179,25 @@ migrateV2 stored = stored
       , extraSightWords: s.extraSightWords
       }
   , progress = stored.progress { skills = map (\st -> { mastery: st.mastery, rounds: st.rounds, lastRound: st.lastRound, writing: 0.0 }) stored.progress.skills }
+  }
+  where
+  s = stored.settings
+
+migrateV3 :: Stored SettingsV3 SkillStats -> Stored SettingsV4 SkillStats
+migrateV3 stored = stored
+  { version = 4
+  , settings =
+      { childName: s.childName
+      , voiceUri: s.voiceUri
+      , speechRate: s.speechRate
+      , soundEffects: s.soundEffects
+      , motionSpeed: s.motionSpeed
+      , writing: s.writing
+      , wordGames: Settings.defaultSettings.wordGames
+      , disabledGroups: s.disabledGroups
+      , disabledSkills: s.disabledSkills
+      , extraSightWords: s.extraSightWords
+      }
   }
   where
   s = stored.settings

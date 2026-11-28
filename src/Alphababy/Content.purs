@@ -15,8 +15,11 @@ module Alphababy.Content
   , letterName
   , spell
   , stickers
-  , BuildingWord
+  , PictureWord
   , buildingWords
+  , readingWords
+  , differsByOne
+  , shortVowels
   , WritingTask
   , WritingRival
   , writingTask
@@ -683,9 +686,9 @@ sightWordSkill i (Tuple word lookAlikes) =
   , explain: \l -> "That says " <> l.spoken <> "."
   }
 
-type BuildingWord = { word :: String, picture :: String }
+type PictureWord = { word :: String, picture :: String }
 
-buildingWords :: Array BuildingWord
+buildingWords :: Array PictureWord
 buildingWords =
   [ { word: "cat", picture: "🐱" }
   , { word: "dog", picture: "🐶" }
@@ -698,7 +701,7 @@ buildingWords =
   , { word: "pup", picture: "🐕" }
   ] <> fourLetterBuildingWords
 
-fourLetterBuildingWords :: Array BuildingWord
+fourLetterBuildingWords :: Array PictureWord
 fourLetterBuildingWords =
   [ { word: "frog", picture: "🐸" }
   , { word: "flag", picture: "🚩" }
@@ -707,8 +710,37 @@ fourLetterBuildingWords =
   , { word: "tent", picture: "⛺" }
   ]
 
+-- A dog picture can also be read as pup, so the matching game only uses dog.
+readingWords :: Array PictureWord
+readingWords = Array.filter (\entry -> entry.word /= "pup") buildingWords <>
+  [ { word: "bag", picture: "🎒" }
+  , { word: "bat", picture: "🦇" }
+  , { word: "can", picture: "🥫" }
+  , { word: "map", picture: "🗺️" }
+  , { word: "pan", picture: "🍳" }
+  , { word: "van", picture: "🚐" }
+  , { word: "hen", picture: "🐔" }
+  , { word: "jet", picture: "✈️" }
+  , { word: "leg", picture: "🦵" }
+  , { word: "net", picture: "🥅" }
+  , { word: "pen", picture: "🖊️" }
+  , { word: "web", picture: "🕸️" }
+  , { word: "kid", picture: "🧒" }
+  , { word: "pin", picture: "📌" }
+  , { word: "fish", picture: "🐟" }
+  , { word: "gift", picture: "🎁" }
+  , { word: "milk", picture: "🥛" }
+  , { word: "ship", picture: "🚢" }
+  , { word: "box", picture: "📦" }
+  , { word: "fox", picture: "🦊" }
+  , { word: "log", picture: "🪵" }
+  , { word: "bus", picture: "🚌" }
+  , { word: "hut", picture: "🛖" }
+  , { word: "nut", picture: "🥜" }
+  ]
+
 decodableWords :: Array String
-decodableWords = cvcWords <> map _.word fourLetterBuildingWords
+decodableWords = Array.nub (cvcWords <> map _.word buildingWords <> map _.word readingWords)
 
 cvcWords :: Array String
 cvcWords =
