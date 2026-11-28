@@ -36,9 +36,9 @@ to skip ahead, and resetting progress.
   specific spoken feedback ("it's facing the other way", "that looks like a
   dee", "you went off the path") and one more try; the second attempt ends
   the round either way.
-- Word-building rounds say and picture a short word. She drags each letter
-  into its matching spot, starting with any spot she likes. Correct drops
-  sparkle and incorrect drops wobble. The five themes rotate on rounds four
+- Word-building rounds say and picture a short word. She taps its letters
+  in any order, and each correct letter fills its next matching spot with
+  a sparkle. Other letters wobble. The five themes rotate on rounds four
   and eight of each ten-round cycle. She can help a dragon, send off a train,
   launch a rocket, grow flowers, or open a treasure chest.
 - Read and Match shows a short word and four pictures. She sounds it out

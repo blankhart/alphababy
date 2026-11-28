@@ -456,7 +456,7 @@ button {
   color: #281336;
 }
 
-.word-piece:is(.is-hovered, .is-hint) .word-piece-glyph {
+.word-piece.is-hint .word-piece-glyph {
   border-color: #fff1a8;
   background: #fff0a329;
   box-shadow: 0 0 11px #fff0a36b;
@@ -466,12 +466,6 @@ button {
   border-style: solid;
   background: #fff9ee;
   animation: word-piece-fit 380ms cubic-bezier(0.2, 0.7, 0.3, 1.2);
-}
-
-.word-piece.is-wrong .word-piece-glyph {
-  border-color: #ffd6df;
-  background: #f19aad77;
-  animation: word-shake 340ms ease;
 }
 
 @keyframes word-piece-fit {
@@ -557,8 +551,6 @@ button {
 }
 
 .word-tile {
-  cursor: grab;
-  touch-action: none;
   width: var(--tile);
   min-height: 44px;
   aspect-ratio: 1;
@@ -569,11 +561,13 @@ button {
   box-shadow: 0 4px 0 #b480c6, 0 7px 15px #241037aa;
 }
 
+.word-tile:disabled { opacity: 0.58; }
+
+.word-tile:active:not(:disabled),
 .word-clue:active,
 .reading-picture:active { transform: translateY(3px); }
 
 .word-tile:focus-visible,
-.word-piece:focus-visible,
 .word-clue:focus-visible,
 .reading-picture:focus-visible,
 .word-game .hud-speak:focus-visible {
@@ -587,25 +581,10 @@ button {
   animation: word-shake 280ms ease;
 }
 
-.word-tile.is-hint,
-.word-tile[aria-pressed="true"] {
+.word-tile.is-hint {
   background: #fff3b8;
   border-color: #fff7d2;
   box-shadow: 0 4px 0 #e9ae6e, 0 0 17px 3px #ffdc8cba;
-}
-
-.word-tile.is-dragging {
-  opacity: 0.36;
-  cursor: grabbing;
-}
-
-.word-drag-tile {
-  position: fixed;
-  z-index: 8;
-  pointer-events: none;
-  transform: translate(-50%, -66%) rotate(-6deg);
-  border-color: #fff3bb;
-  box-shadow: 0 8px 18px #210735c2;
 }
 
 @keyframes word-shake {
@@ -661,7 +640,7 @@ button {
 
 @media (prefers-reduced-motion: reduce) {
   .word-tile.is-wrong,
-  .word-piece:is(.is-wrong, .is-filled) .word-piece-glyph,
+  .word-piece.is-filled .word-piece-glyph,
   .reading-picture.is-wrong,
   .word-sparkles span,
   .word-train.is-complete .word-pieces { animation: none; }
