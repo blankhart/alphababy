@@ -31,7 +31,7 @@ Web shell: `index.html` → `entry.js` (imports Andika font, `styles.css`, and t
 ## Commands
 
 - `npm run dev` — lower PSX, compile, bundle with purs-backend-es, and serve with Vite
-- `npm run build` — production build into `dist/`
+- `npm run build` — production build into `dist/`; Vite defines `__DEV__` as `false` there, which turns off Screamer's development checks (dev and tests keep them on)
 - `npm test` — run `Test.Main` (pure logic: content integrity, scheduling, round plans, physics, handwriting scoring, codec)
 - `npm run format` / `npm run format:check` — PSX and purs-tidy
 - `npm run validate` — format check, tests, build
