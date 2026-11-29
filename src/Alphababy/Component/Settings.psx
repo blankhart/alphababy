@@ -1,0 +1,378 @@
+module Alphababy.Component.Settings
+  ( Input
+  , Output(..)
+  , component
+  ) where
+
+import Prelude
+
+import Alphababy.Capability.Speech (Voice)
+import Alphababy.Content (Group, Skill, SkillId)
+import Alphababy.Content as Content
+import Alphababy.Progress (Progress, Status(..))
+import Alphababy.Progress as Progress
+import Alphababy.Settings (Settings)
+import Alphababy.Settings as Settings
+import Data.Array as Array
+import Data.Foldable (for_)
+import Data.Maybe (Maybe(..))
+import Data.Number as Number
+import Data.Number.Format as NumberFormat
+import Data.Set (Set)
+import Data.Set as Set
+import Data.String as String
+import Data.String.Pattern (Pattern(..))
+import Effect (Effect)
+import Effect.Class (liftEffect)
+import Screamer (Element, Signal, each, signalSource)
+import Screamer as S
+import Screamer.Attribute (Attribute)
+import Screamer.Html.Handlers as Handlers
+import Screamer.Psx (Markup, root)
+import Screamer.Signal as Signal
+import Screamer.Source (SignalSource)
+import Web.Event.Event as Event
+import Web.HTML (window)
+import Web.HTML.HTMLInputElement as InputElement
+import Web.HTML.HTMLSelectElement as SelectElement
+import Web.HTML.Window as Window
+
+type Input =
+  { settings :: Settings
+  , progress :: Progress
+  , skills :: Array Skill
+  , voices :: Array Voice
+  }
+
+data Output
+  = UpdateSettings Settings
+  | UpdateProgress Progress
+  | Preview String
+  | Close
+
+data Action
+  = SetName String
+  | SetVoice String
+  | SetRate String
+  | ToggleSound
+  | SetMotionSpeed String
+  | ToggleWriting
+  | ToggleBuilding
+  | TogglePictureMatch
+  | ToggleGroup Group
+  | ToggleSkill SkillId
+  | Expand Group
+  | MarkLearned Group
+  | Forget Group
+  | SetWords String
+  | ResetAll
+  | TestVoice
+  | Done
+
+component :: Signal Input -> (Output -> Effect Unit) -> Element
+component input onOutput = S.component do
+  expanded <- liftEffect (signalSource Set.empty)
+  let
+    dispatch = handleAction input expanded onOutput
+    settings = _.settings <$> input
+    english = input <#> Array.sortWith _.name <<< Array.filter (\v -> String.take 2 (String.toLower v.lang) == "en") <<< _.voices
+    voices = each _.uri english \voice -> root $
+      <option
+        value={_.uri <$> voice}
+        selected={(\s v -> s.voiceUri == Just v.uri) <$> settings <*> voice}
+      >
+        {voice <#> \v -> v.name <> " (" <> v.lang <> ")"}
+      </option>
+  pure $ root $
+    <div class="screen settings">
+      <header class="settings-header">
+        <h1>Grown-up settings</h1>
+        <button class="done-button" onclick={dispatch Done}>Done</button>
+      </header>
+      {
+        section "How it works" $
+          <>
+            <p>
+              Tap ▶ and hand the device over. Instructions are spoken aloud. In
+              ball rounds, right taps burst into sparkles and wrong ones speed
+              up. In word rounds, she spells a word or reads it and matches a
+              picture.
+            </p>
+            <p>
+              The game tracks how well each item is known. It keeps at most four
+              new things in rotation, introduces the next item (in phonics
+              order, starting with s a t p i n) as each is mastered, and brings
+              mastered items back now and then for review. Every tenth round is
+              a sparkle party.
+            </p>
+            <p>
+              For true full-screen play, add this page to the home screen (Share
+              → Add to Home Screen on iPhone/iPad; ⋮ → Install app on
+              Android/Chrome).
+            </p>
+            <p>{progressLine <$> input}</p>
+          </>
+      }
+      {
+        section "Player" $
+          <label class="field">
+            <span>
+              Child's name (used in praise and a "letters in my name" game)
+            </span>
+            <input
+              value={_.childName <$> settings}
+              placeholder="e.g. Lily"
+              {onValueChange (dispatch <<< SetName)}
+            >
+          </label>
+      }
+      {
+        section "Voice and sound" $
+          <>
+            <label class="field">
+              <span>Voice</span>
+              <select {onValueChange (dispatch <<< SetVoice)}>
+                <option
+                  value=""
+                  selected={(_ == Nothing) <<< _.voiceUri <$> settings}
+                >
+                  Automatic
+                </option>
+                {voices}
+              </select>
+            </label>
+            <label class="field">
+              <span>
+                {
+                  settings <#> \s -> "Speaking speed: " <>
+                    NumberFormat.toStringWith (NumberFormat.fixed 2)
+                      s.speechRate
+                }
+              </span>
+              <input
+                type="range"
+                min="0.5"
+                max="1.3"
+                step="0.05"
+                value={show <<< _.speechRate <$> settings}
+                {onValueChange (dispatch <<< SetRate)}
+              >
+            </label>
+            <button class="small-button" onclick={dispatch TestVoice}>
+              🔊 Test voice
+            </button>
+            {
+              gameSwitch " Sound effects" (_.soundEffects <$> settings)
+                (dispatch ToggleSound)
+            }
+          </>
+      }
+      {
+        section "Game" $
+          <>
+            <label class="field">
+              <span>
+                {
+                  settings <#> \s -> "Ball speed: "
+                    <> NumberFormat.toStringWith (NumberFormat.fixed 2)
+                      s.motionSpeed
+                    <> "×"
+                }
+              </span>
+              <input
+                type="range"
+                min="0.25"
+                max="2.0"
+                step="0.05"
+                value={show <<< _.motionSpeed <$> settings}
+                {onValueChange (dispatch <<< SetMotionSpeed)}
+              >
+            </label>
+            {
+              gameSwitch
+                " Tracing and writing rounds (letters and numbers she has met: she traces them with a finger, then writes them freehand once tracing goes well; one retry per round)"
+                (_.writing <$> settings)
+                (dispatch ToggleWriting)
+            }
+          </>
+      }
+      {
+        section "Word games" $
+          <>
+            <p>These rounds use words enabled under Reading words below.</p>
+            {
+              gameSwitch "Read and Match"
+                (_.wordGames.pictureMatch <$> settings)
+                (dispatch TogglePictureMatch)
+            }
+            {
+              gameSwitch "Word Building" (_.wordGames.building <$> settings)
+                (dispatch ToggleBuilding)
+            }
+          </>
+      }
+      {
+        section "What to practise" $
+          <>
+            <p>
+              Untick a group to leave it out. Open a group to switch individual
+              items on or off (crossed-out items are off). ★ = mastered, ● =
+              learning, ○ = not started, ✏️ = writes it. “Mark learned” skips
+              ahead if she already knows a group.
+            </p>
+            {
+              map (groupSettings input expanded.signal dispatch)
+                Content.allGroups
+            }
+          </>
+      }
+      {
+        section "Extra sight words" $
+          <label class="field">
+            <span>Add your own words, separated by commas</span>
+            <input
+              value={String.joinWith ", " <<< _.extraSightWords <$> settings}
+              placeholder="e.g. unicorn, castle, Mia"
+              {onValueChange (dispatch <<< SetWords)}
+            >
+          </label>
+      }
+      {
+        section "Start over" $
+          <button class="small-button danger" onclick={dispatch ResetAll}>
+            Reset all progress
+          </button>
+      }
+    </div>
+
+section :: String -> Markup (Effect Unit) -> Element
+section title body = root $
+  <section class="settings-section">
+    <h2>{title}</h2>{body}
+  </section>
+
+gameSwitch :: String -> Signal Boolean -> Effect Unit -> Element
+gameSwitch label checked action = root $
+  <label class="check">
+    <input type="checkbox" checked={checked} onchange={action}>{label}
+  </label>
+
+groupSettings :: Signal Input -> Signal (Set Group) -> (Action -> Effect Unit) -> Group -> Element
+groupSettings input expanded dispatch group = S.component do
+  open <- Signal.dropRepeats (Set.member group <$> expanded)
+  let
+    enabled = input <#> \i -> Settings.isGroupEnabled i.settings group
+    members = Array.filter ((_ == group) <<< _.group) <<< _.skills <$> input
+    chips = each _.id members (skillChip input dispatch)
+    details = open <#> \visible ->
+      if not visible then <></>
+      else
+        <div>
+          <div class="skill-chips">{chips}</div>
+          <div class="group-actions">
+            <button class="small-button" onclick={dispatch (MarkLearned group)}>
+              Mark learned
+            </button>
+            <button class="small-button" onclick={dispatch (Forget group)}>
+              Reset group
+            </button>
+          </div>
+        </div>
+    count i skills =
+      if Array.null skills then "set a name"
+      else show (Array.length (Array.filter (Progress.isMastered i.progress <<< _.id) skills)) <> "/" <> show (Array.length skills) <> " ★"
+  pure $ root $
+    <div
+      class={
+        enabled <#> \on -> if on then "group-setting" else "group-setting off"
+      }
+    >
+      <div class="group-line">
+        <label class="check">
+          <input
+            type="checkbox"
+            checked={enabled}
+            onchange={dispatch (ToggleGroup group)}
+          >
+          <span class="group-badge">{Content.groupBadge group}</span>
+          {" " <> Content.groupTitle group}
+        </label>
+        <span class="group-count">{count <$> input <*> members}</span>
+        <button class="small-button" onclick={dispatch (Expand group)}>
+          {open <#> \shown -> if shown then "Close" else "Open"}
+        </button>
+      </div>
+      {details}
+    </div>
+
+skillChip :: Signal Input -> (Action -> Effect Unit) -> Signal Skill -> Element
+skillChip input dispatch skill = root $
+  <button
+    class={classes <$> input <*> skill}
+    onclick={Signal.readT0 skill >>= dispatch <<< ToggleSkill <<< _.id}
+  >
+    {label <$> input <*> skill}
+  </button>
+  where
+  classes i sk = if Set.member sk.id i.settings.disabledSkills then "skill-chip off" else "skill-chip"
+  label i sk = do
+    let
+      mark = case Progress.status i.progress sk.id of
+        Mastered _ -> "★ "
+        Learning _ -> "● "
+        Locked -> "○ "
+      writes = case Progress.statsFor sk.id i.progress of
+        Just st | Progress.canWrite st -> " ✏️"
+        _ -> ""
+    mark <> sk.name <> writes
+
+onValueChange :: (String -> Effect Unit) -> Attribute
+onValueChange change = Handlers.onChange_ \event ->
+  for_ (Event.target event) \target -> do
+    for_ (InputElement.fromEventTarget target) (InputElement.value >=> change)
+    for_ (SelectElement.fromEventTarget target) (SelectElement.value >=> change)
+
+progressLine :: Input -> String
+progressLine input = do
+  let
+    unlocked = Array.length (Array.filter (\sk -> isUnlocked (Progress.status input.progress sk.id)) input.skills)
+    mastered = Array.length (Array.filter (\sk -> Progress.isMastered input.progress sk.id) input.skills)
+  "Rounds played: " <> show input.progress.rounds <> " · Stars: " <> show input.progress.stars <> " · Items started: " <> show unlocked <> " · Mastered: " <> show mastered
+  where
+  isUnlocked = case _ of
+    Locked -> false
+    _ -> true
+
+handleAction :: Signal Input -> SignalSource (Set Group) -> (Output -> Effect Unit) -> Action -> Effect Unit
+handleAction input expanded onOutput = action
+  where
+  action = case _ of
+    SetName name -> updateSettings _ { childName = String.trim name }
+    SetVoice uri -> updateSettings _ { voiceUri = if uri == "" then Nothing else Just uri }
+    SetRate raw -> for_ (Number.fromString raw) \rate -> updateSettings _ { speechRate = rate }
+    SetMotionSpeed raw -> for_ (Number.fromString raw) \speed -> updateSettings _ { motionSpeed = speed }
+    ToggleSound -> updateSettings \s -> s { soundEffects = not s.soundEffects }
+    ToggleWriting -> updateSettings \s -> s { writing = not s.writing }
+    ToggleBuilding -> updateSettings \s -> s { wordGames { building = not s.wordGames.building } }
+    TogglePictureMatch -> updateSettings \s -> s { wordGames { pictureMatch = not s.wordGames.pictureMatch } }
+    ToggleGroup group -> updateSettings (Settings.toggleGroup group)
+    ToggleSkill id -> updateSettings (Settings.toggleSkill id)
+    Expand group -> expanded.modifyT1 \groups -> if Set.member group groups then Set.delete group groups else Set.insert group groups
+    MarkLearned group -> updateProgress (Progress.markLearned group)
+    Forget group -> updateProgress (Progress.forgetGroup group)
+    SetWords raw -> updateSettings _ { extraSightWords = Array.filter (not <<< String.null) (map String.trim (String.split (Pattern ",") raw)) }
+    ResetAll -> do
+      ok <- Window.confirm "Erase all progress, stars and stickers?" =<< window
+      when ok (onOutput (UpdateProgress Progress.emptyProgress))
+    TestVoice -> do
+      name <- map _.settings.childName (Signal.readT0 input)
+      onOutput (Preview ("Hi" <> (if String.null name then "" else " " <> name) <> "! Find every letter pee!"))
+    Done -> onOutput Close
+
+  updateSettings f = do
+    settings <- map _.settings (Signal.readT0 input)
+    onOutput (UpdateSettings (f settings))
+
+  updateProgress f = do
+    current <- Signal.readT0 input
+    onOutput (UpdateProgress (f current.skills current.progress))

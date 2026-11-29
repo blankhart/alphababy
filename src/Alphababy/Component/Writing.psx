@@ -1,7 +1,6 @@
 module Alphababy.Component.Writing
   ( Input
   , Output(..)
-  , Query
   , component
   ) where
 
@@ -13,6 +12,7 @@ import Alphababy.Capability.Sound (Audio)
 import Alphababy.Capability.Sound as Sound
 import Alphababy.Capability.Speech (SpeechOptions)
 import Alphababy.Capability.Speech as Speech
+import Alphababy.Capability.Tasks (scopedTasks)
 import Alphababy.Chimes as Chimes
 import Alphababy.Component.Hold as Hold
 import Alphababy.Content as Content
@@ -35,20 +35,22 @@ import Data.Maybe (Maybe(..), isJust)
 import Data.Number as Number
 import Data.Time.Duration (Milliseconds(..))
 import Effect (Effect)
-import Effect.Aff (delay)
-import Effect.Aff.Class (class MonadAff)
+import Effect.Aff (Aff, delay)
 import Effect.Class (liftEffect)
 import Effect.Ref (Ref)
 import Effect.Ref as Ref
 import Graphics.Canvas (CanvasElement, Context2D)
 import Graphics.Canvas as Canvas
-import Halogen as H
-import Halogen.HTML as HH
-import Halogen.HTML.Events as HE
-import Halogen.HTML.Properties as HP
-import Type.Proxy (Proxy(..))
+import Screamer (Element, Owned, batch, onCleanup, signalSource)
+import Screamer as S
+import Screamer.Attribute (on_)
+import Screamer.Element (foreign_)
+import Screamer.Html.Attributes (class_)
+import Screamer.Psx (root)
+import Screamer.Signal as Signal
+import Screamer.Source (SignalSource)
 import Unsafe.Coerce (unsafeCoerce)
-import Web.Event.Event (Event, EventType(..))
+import Web.Event.Event (Event)
 
 type Input =
   { plan :: WritingPlan
@@ -62,10 +64,7 @@ data Output
   = Finished WritingResult
   | Quit
 
-data Query :: Type -> Type
-data Query a
-
--- | Like the finding game, the drawing lives outside Halogen state: ink
+-- | Like the finding game, the drawing lives outside the UI model: ink
 -- | changes with every finger movement and no HTML depends on it. Ink is
 -- | kept in template coordinates so that it stays on the letter when the
 -- | screen is resized.
@@ -103,8 +102,7 @@ type State =
   }
 
 data Action
-  = Initialize
-  | Frame Number
+  = Frame Number
   | Resized
   | PenDown Event
   | PenMove Event
@@ -112,11 +110,6 @@ data Action
   | DoneDrawing
   | Repeat
   | Exit
-
-type Slots = (hold :: H.Slot Hold.Query Hold.Output Unit)
-
-canvasRef :: H.RefLabel
-canvasRef = H.RefLabel "writing-canvas"
 
 -- | Demonstration speed in capital heights per second, and the pause
 -- | (as a distance) between strokes.
@@ -136,18 +129,40 @@ freehandPause = 5.0
 tracePause :: Number
 tracePause = 7.0
 
-component :: forall m. MonadAff m => H.Component Query Input Output m
-component =
-  H.mkComponent
-    { initialState
-    , render
-    , eval: H.mkEval H.defaultEval
-        { handleAction = handleAction
-        , initialize = Just Initialize
-        }
-    }
+component :: Input -> (Output -> Effect Unit) -> Element
+component input onOutput = S.component do
+  model <- liftEffect (signalSource initialState)
+  runTask <- scopedTasks
+  canFinish <- Signal.dropRepeats
+    (model.signal <#> \state -> input.plan.mode == Freehand && state.hasInk && state.phase == Drawing)
+  let
+    dispatch = batch <<< void <<< runTask <<< handleAction model onOutput
+    canvas = foreign_
+      (\el -> setupCanvas model dispatch (unsafeCoerce el))
+      "canvas"
+      [ class_ "game-canvas"
+      , on_ "pointerdown" (dispatch <<< PenDown)
+      , on_ "pointermove" (dispatch <<< PenMove)
+      , on_ "pointerup" (dispatch <<< PenUp)
+      , on_ "pointercancel" (dispatch <<< PenUp)
+      ]
+    done = canFinish <#> \visible ->
+      if visible then
+        <button class="write-done" title="Done" onclick={dispatch DoneDrawing}>
+          ⭐
+        </button>
+      else <></>
+  pure $ root $
+    <div class="game">
+      {canvas}
+      <button class="hud-speak" title="Say it again" onclick={dispatch Repeat}>
+        🔊
+      </button>
+      {done}
+      {Hold.component { label: "✕", title: "Hold to go home" } (dispatch Exit)}
+    </div>
   where
-  initialState input =
+  initialState =
     { input
     , scene: Nothing
     , phase: Watching
@@ -157,71 +172,41 @@ component =
     , nudged: false
     }
 
-  render :: State -> H.ComponentHTML Action Slots m
-  render state =
-    HH.div
-      [ HP.class_ (H.ClassName "game") ]
-      [ HH.canvas
-          [ HP.ref canvasRef
-          , HP.class_ (H.ClassName "game-canvas")
-          , HE.handler (EventType "pointerdown") PenDown
-          , HE.handler (EventType "pointermove") PenMove
-          , HE.handler (EventType "pointerup") PenUp
-          , HE.handler (EventType "pointercancel") PenUp
-          ]
-      , HH.button
-          [ HP.class_ (H.ClassName "hud-speak")
-          , HP.title "Say it again"
-          , HE.onClick \_ -> Repeat
-          ]
-          [ HH.text "🔊" ]
-      , if state.input.plan.mode == Freehand && state.hasInk && state.phase == Drawing then
-          HH.button
-            [ HP.class_ (H.ClassName "write-done")
-            , HP.title "Done"
-            , HE.onClick \_ -> DoneDrawing
-            ]
-            [ HH.text "⭐" ]
-        else HH.text ""
-      , HH.slot (Proxy :: _ "hold") unit Hold.component { label: "✕", title: "Hold to go home" } (const Exit)
-      ]
+setupCanvas :: SignalSource State -> (Action -> Effect Unit) -> CanvasElement -> Owned Unit
+setupCanvas model dispatch canvas = do
+  liftEffect do
+    state <- model.readT1
+    let plan = state.input.plan
+    ctx <- Canvas.getContext2D canvas
+    size <- Screen.elementSize canvas
+    pixelRatio <- fitCanvas canvas >>= Ref.new
+    -- The world supplies the twinkling sky and the sparkles; it has no balls.
+    world <- Ref.new (World.create 1.0 size Bubbles [] (Random.mkSeed state.input.seed))
+    layout <- Ref.new (RenderWriting.layoutFor size plan.template)
+    ink <- Ref.new []
+    pen <- Ref.new Nothing
+    lit <- Ref.new (Handwriting.startTrace plan.template)
+    -- Writing from memory starts without a demonstration.
+    demo <- Ref.new (if plan.mode == Tracing || plan.showModel then Just 0.0 else Nothing)
+    ghost <- Ref.new Nothing
+    idle <- Ref.new 0.0
+    let scene = { world, ctx, canvas, pixelRatio, layout, ink, pen, lit, demo, ghost, idle }
+    model.modifyT1 _ { scene = Just scene }
+    drawScene plan scene
+    Speech.say state.input.speech (state.input.greeting <> plan.prompt)
+  onCleanup =<< liftEffect (Screen.animationFrames (dispatch <<< Frame))
+  onCleanup =<< liftEffect (Screen.elementResizes canvas (dispatch Resized))
 
-  handleAction :: Action -> H.HalogenM State Action Slots Output m Unit
-  handleAction = case _ of
-    Initialize -> do
-      state <- H.get
-      let
-        plan = state.input.plan
-      H.getHTMLElementRef canvasRef >>= case _ of
-        Nothing -> pure unit
-        Just el -> do
-          let
-            canvas = unsafeCoerce el :: CanvasElement
-          scene <- liftEffect do
-            ctx <- Canvas.getContext2D canvas
-            size <- Screen.elementSize canvas
-            ratio <- fitCanvas canvas
-            -- The world supplies the twinkling sky and the sparkles; it
-            -- has no balls.
-            world <- Ref.new (World.create 1.0 size Bubbles [] (Random.mkSeed state.input.seed))
-            pixelRatio <- Ref.new ratio
-            layout <- Ref.new (RenderWriting.layoutFor size plan.template)
-            ink <- Ref.new []
-            pen <- Ref.new Nothing
-            lit <- Ref.new (Handwriting.startTrace plan.template)
-            -- Writing from memory starts without a demonstration.
-            demo <- Ref.new (if plan.mode == Tracing || plan.showModel then Just 0.0 else Nothing)
-            ghost <- Ref.new Nothing
-            idle <- Ref.new 0.0
-            pure { world, ctx, canvas, pixelRatio, layout, ink, pen, lit, demo, ghost, idle }
-          H.modify_ _ { scene = Just scene }
-          liftEffect (drawScene plan scene)
-          void $ H.subscribe (map Frame Screen.animationFrames)
-          void $ H.subscribe (map (const Resized) (Screen.elementResizes canvas))
-          say (state.input.greeting <> plan.prompt)
+handleAction :: SignalSource State -> (Output -> Effect Unit) -> Action -> Aff Unit
+handleAction model onOutput = action
+  where
+  get = liftEffect model.readT1
+  modify = liftEffect <<< model.modifyT1
+  raise = liftEffect <<< onOutput
 
+  action = case _ of
     Frame dt -> do
-      state <- H.get
+      state <- get
       for_ state.scene \scene -> do
         idleFor <- liftEffect do
           Ref.modify_ (World.step dt) scene.world
@@ -238,7 +223,7 @@ component =
         when (state.phase /= Judging) (whileIdle scene idleFor)
 
     Resized -> do
-      state <- H.get
+      state <- get
       for_ state.scene \scene -> liftEffect do
         ratio <- fitCanvas scene.canvas
         Ref.write ratio scene.pixelRatio
@@ -248,11 +233,11 @@ component =
         drawScene state.input.plan scene
 
     PenDown event -> do
-      state <- H.get
+      state <- get
       for_ state.scene \scene -> when (state.phase /= Judging) do
         free <- liftEffect (map (_ == Nothing) (Ref.read scene.pen))
         when free do
-          H.modify_ _ { phase = Drawing }
+          modify _ { phase = Drawing }
           liftEffect do
             Ref.write (Just (Pointer.pointerId event)) scene.pen
             Ref.write Nothing scene.demo
@@ -264,7 +249,7 @@ component =
             for_ (Array.head points) \p -> addPoint state.input.plan scene p p
 
     PenMove event -> do
-      state <- H.get
+      state <- get
       for_ state.scene \scene -> do
         pen <- liftEffect (Ref.read scene.pen)
         when (pen == Just (Pointer.pointerId event) && state.phase == Drawing) do
@@ -278,7 +263,7 @@ component =
               addPoint state.input.plan scene (maybeOr p previous) p
 
     PenUp event -> do
-      state <- H.get
+      state <- get
       for_ state.scene \scene -> do
         pen <- liftEffect (Ref.read scene.pen)
         when (pen == Just (Pointer.pointerId event)) do
@@ -286,15 +271,15 @@ component =
             Ref.write Nothing scene.pen
             Ref.write 0.0 scene.idle
           when (state.phase == Drawing) do
-            H.modify_ _ { hasInk = true }
+            modify _ { hasInk = true }
             traceProgress
 
     DoneDrawing -> do
-      state <- H.get
+      state <- get
       when (state.phase == Drawing) judge
 
     Repeat -> do
-      state <- H.get
+      state <- get
       when (state.phase /= Judging) do
         for_ state.scene \scene -> liftEffect do
           pen <- Ref.read scene.pen
@@ -303,7 +288,7 @@ component =
 
     Exit -> do
       liftEffect Speech.cancel
-      H.raise Quit
+      raise Quit
 
   -- Lights the tracing path and leaves a little glitter behind the finger.
   addPoint :: WritingPlan -> Scene -> Point -> Point -> Effect Unit
@@ -316,16 +301,16 @@ component =
 
   -- Tracing is judged when she lifts her finger with all of it lit, so
   -- that she is never cut off mid-stroke.
-  traceProgress :: H.HalogenM State Action Slots Output m Unit
+  traceProgress :: Aff Unit
   traceProgress = do
-    state <- H.get
+    state <- get
     for_ state.scene \scene -> when (state.input.plan.mode == Tracing) do
       lit <- liftEffect (Ref.read scene.lit)
       when (Handwriting.traceComplete lit) judge
 
-  whileIdle :: Scene -> Number -> H.HalogenM State Action Slots Output m Unit
+  whileIdle :: Scene -> Number -> Aff Unit
   whileIdle scene seconds = do
-    state <- H.get
+    state <- get
     let
       plan = state.input.plan
       restart = liftEffect (Ref.write 0.0 scene.idle)
@@ -340,16 +325,16 @@ component =
         | seconds > tracePause && state.nudged && state.hasInk -> judge
         | seconds > tracePause -> do
             restart
-            H.modify_ _ { nudged = true }
+            modify _ { nudged = true }
             lit <- liftEffect (Ref.read scene.lit)
             say (if Handwriting.litFraction lit > 0.0 then Content.traceNextStroke else Content.traceNudge)
         | otherwise -> pure unit
 
-  judge :: H.HalogenM State Action Slots Output m Unit
+  judge :: Aff Unit
   judge = do
-    state <- H.get
+    state <- get
     for_ state.scene \scene -> do
-      H.modify_ _ { phase = Judging }
+      modify _ { phase = Judging }
       ink <- liftEffect (Ref.read scene.ink)
       let
         plan = state.input.plan
@@ -362,7 +347,7 @@ component =
             { verdict: map absurd j.verdict, score: j.score }
           Freehand -> Handwriting.judgeFreehand { target: plan.template, rivals: plan.rivals } ink
         scores = Array.snoc state.scores judgement.score
-      H.modify_ _ { scores = scores }
+      modify _ { scores = scores }
       if Handwriting.passed judgement.verdict then celebrate scene ink
       else if state.attempt == 1 then do
         playSound Chimes.mistake
@@ -374,23 +359,23 @@ component =
           Ref.write Nothing scene.ghost
           Ref.write (Just 0.0) scene.demo
           Ref.write 0.0 scene.idle
-        H.modify_ _ { phase = Watching, attempt = 2, hasInk = false, nudged = false }
+        modify _ { phase = Watching, attempt = 2, hasInk = false, nudged = false }
       else do
         showGhost scene ink
         speak (Content.writingGoodTry plan.task)
-        H.liftAff (delay (Milliseconds 400.0))
+        delay (Milliseconds 400.0)
         finish
 
   -- For freehand, the letter as it should have looked, drawn over hers.
-  showGhost :: Scene -> Ink -> H.HalogenM State Action Slots Output m Unit
+  showGhost :: Scene -> Ink -> Aff Unit
   showGhost scene ink = do
-    state <- H.get
+    state <- get
     when (state.input.plan.mode == Freehand && Handwriting.extent ink > 0.0) $ liftEffect $
       Ref.write (Just (Handwriting.overlay ink state.input.plan.template)) scene.ghost
 
-  celebrate :: Scene -> Ink -> H.HalogenM State Action Slots Output m Unit
+  celebrate :: Scene -> Ink -> Aff Unit
   celebrate scene ink = do
-    state <- H.get
+    state <- get
     playSound Chimes.fanfare
     liftEffect do
       layout <- Ref.read scene.layout
@@ -407,31 +392,31 @@ component =
     let
       praiseWord = Random.evalGen (Random.pick Round.praise) (Random.mkSeed (state.input.seed + state.attempt))
     speak (praiseWord <> " " <> Content.writingPraise state.input.plan.task)
-    H.liftAff (delay (Milliseconds 500.0))
+    delay (Milliseconds 500.0)
     finish
 
-  finish :: H.HalogenM State Action Slots Output m Unit
+  finish :: Aff Unit
   finish = do
-    state <- H.get
-    H.raise $ Finished
+    state <- get
+    raise $ Finished
       { skill: state.input.plan.skill.id
       , score: sum state.scores / Int.toNumber (max 1 (Array.length state.scores))
       , traced: state.input.plan.mode == Tracing
       , firstTry: state.attempt == 1
       }
 
-  say :: String -> H.HalogenM State Action Slots Output m Unit
+  say :: String -> Aff Unit
   say text = do
-    state <- H.get
+    state <- get
     liftEffect (Speech.say state.input.speech text)
 
-  speak :: String -> H.HalogenM State Action Slots Output m Unit
+  speak :: String -> Aff Unit
   speak text = do
-    state <- H.get
-    H.liftAff (Speech.speak state.input.speech text)
+    state <- get
+    Speech.speak state.input.speech text
 
   playSound notes = do
-    state <- H.get
+    state <- get
     for_ state.input.audio \audio -> liftEffect (Sound.play audio notes)
 
 extendLast :: Point -> Ink -> Ink

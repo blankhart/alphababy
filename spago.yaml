@@ -8,25 +8,29 @@ package:
     - canvas
     - datetime
     - effect
+    - exceptions
     - either
     - foldable-traversable
     - foreign-object
-    - halogen
-    - halogen-subscriptions
     - integers
     - js-timers
     - maybe
     - nonempty
+    - nullable
     - now
     - numbers
     - ordered-collections
     - prelude
     - refs
+    - screamer
+    - screamer-psx
     - strings
     - tuples
+    - unsafe-coerce
     - web-dom
     - web-events
     - web-html
+    - web-pointerevents
     - web-storage
     - web-uievents
   test:
@@ -36,4 +40,36 @@ package:
 workspace:
   packageSet:
     registry: 81.1.0
-  extraPackages: {}
+  extraPackages:
+    screamer:
+      git: https://github.com/blankhart/purescript-screamer.git
+      ref: v0.2.2
+      subdir: packages/screamer
+    screamer-psx:
+      git: https://github.com/blankhart/purescript-screamer.git
+      ref: v0.2.2
+      subdir: packages/screamer-psx
+    screamer-reactive:
+      git: https://github.com/blankhart/purescript-screamer.git
+      ref: v0.2.2
+      subdir: packages/screamer-reactive
+    psx-cli:
+      git: https://github.com/blankhart/psx.git
+      ref: 0a60356a0f376071fa4e96f645a82fd19099ce6c
+      subdir: packages/psx-cli
+    psx-cst:
+      git: https://github.com/blankhart/psx.git
+      ref: 0a60356a0f376071fa4e96f645a82fd19099ce6c
+      subdir: packages/psx-cst
+    psx-fmt:
+      git: https://github.com/blankhart/psx.git
+      ref: 0a60356a0f376071fa4e96f645a82fd19099ce6c
+      subdir: packages/psx-fmt
+    psx-html-data:
+      git: https://github.com/blankhart/psx.git
+      ref: 0a60356a0f376071fa4e96f645a82fd19099ce6c
+      subdir: packages/psx-html-data
+    psx-lower:
+      git: https://github.com/blankhart/psx.git
+      ref: 0a60356a0f376071fa4e96f645a82fd19099ce6c
+      subdir: packages/psx-lower

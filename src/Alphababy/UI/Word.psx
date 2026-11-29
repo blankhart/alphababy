@@ -1,0 +1,27 @@
+module Alphababy.UI.Word (speakButton, sparkles) where
+
+import Prelude
+
+import Effect (Effect)
+import Screamer (Element, Signal)
+import Screamer.Psx (root)
+
+speakButton :: String -> Signal Boolean -> Effect Unit -> Element
+speakButton label disabled action = root $
+  <button
+    class="hud-speak"
+    title={label}
+    aria-label={label}
+    disabled={disabled}
+    onclick={action}
+  >
+    🔊
+  </button>
+
+sparkles :: Element
+sparkles = root $
+  <span class="word-sparkles" aria-hidden="true">
+    <span>✦</span>
+    <span>✦</span>
+    <span>✧</span>
+  </span>

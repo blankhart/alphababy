@@ -4,10 +4,7 @@ import Prelude
 
 import Alphababy.Component.App as App
 import Effect (Effect)
-import Halogen.Aff as HA
-import Halogen.VDom.Driver (runUI)
+import Screamer (mount)
 
 main :: Effect Unit
-main = HA.runHalogenAff do
-  body <- HA.awaitBody
-  runUI App.component unit body
+main = void $ mount "body" App.component

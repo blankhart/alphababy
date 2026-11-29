@@ -1,0 +1,170 @@
+module Alphababy.Component.Reading
+  ( Input
+  , Output(..)
+  , component
+  ) where
+
+import Prelude
+
+import Alphababy.Capability.Sound (Audio)
+import Alphababy.Capability.Sound as Sound
+import Alphababy.Capability.Speech (SpeechOptions)
+import Alphababy.Capability.Speech as Speech
+import Alphababy.Capability.Tasks (scopedTasks)
+import Alphababy.Chimes as Chimes
+import Alphababy.Component.Hold as Hold
+import Alphababy.Random as Random
+import Alphababy.Round (ReadingPlan)
+import Alphababy.Round as Round
+import Alphababy.UI.Word as WordUI
+import Data.Foldable (for_)
+import Data.Maybe (Maybe(..))
+import Data.String.CodeUnits as CodeUnits
+import Data.Time.Duration (Milliseconds(..))
+import Effect (Effect)
+import Effect.Aff (Aff, delay)
+import Effect.Class (liftEffect)
+import Screamer (Element, signalSource)
+import Screamer as S
+import Screamer.Psx (root)
+import Screamer.Signal as Signal
+import Screamer.Source (SignalSource)
+
+type Input =
+  { plan :: ReadingPlan
+  , speech :: SpeechOptions
+  , audio :: Maybe Audio
+  , seed :: Int
+  , greeting :: String
+  }
+
+data Output
+  = Finished Boolean
+  | Quit
+
+type State =
+  { input :: Input
+  , wrong :: Maybe String
+  , hinted :: Boolean
+  , complete :: Boolean
+  }
+
+data Action
+  = Initialize
+  | Pick String
+  | Repeat
+  | Exit
+
+prompt :: String
+prompt = "Read the word, then tap the picture that matches."
+
+hint :: String
+hint = "Start at the beginning. Say the sounds, then slide them together."
+
+component :: Input -> (Output -> Effect Unit) -> Element
+component input onOutput = S.component do
+  model <- liftEffect (signalSource { input, wrong: Nothing, hinted: false, complete: false })
+  runTask <- scopedTasks
+  let dispatch = void <<< runTask <<< handleAction model runTask onOutput
+  liftEffect (dispatch Initialize)
+  pure $ root $
+    <main class="game word-game word-reader">
+      <header class="word-heading">
+        <h1>Read and Match</h1>
+        <p>Read the word. Tap its picture.</p>
+      </header>
+      <div class="word-stage">
+        <h2 class={wordClass <$> model.signal}>
+          <span>{onset}</span>{CodeUnits.drop (CodeUnits.length onset) word}
+        </h2>
+      </div>
+      <div class="reading-pictures" role="group" aria-label="Picture choices">
+        {map (pictureCard model.signal dispatch) plan.choices}
+      </div>
+      <div class="word-status" aria-live="polite">
+        {status <$> model.signal}
+      </div>
+      {
+        WordUI.speakButton "Repeat instructions" (_.complete <$> model.signal)
+          (dispatch Repeat)
+      }
+      {Hold.component { label: "✕", title: "Hold to go home" } (dispatch Exit)}
+    </main>
+  where
+  plan = input.plan
+  word = plan.target.word
+  onset = if CodeUnits.take 2 word == "sh" then "sh" else CodeUnits.take 1 word
+  wordClass state = if state.hinted && not state.complete then "read-word is-hint" else "read-word"
+
+  status state
+    | state.complete = "You read " <> word <> "!"
+    | state.wrong /= Nothing = "Try another picture." <> if state.hinted then " " <> hint else ""
+    | state.hinted = hint
+    | otherwise = ""
+
+  pictureCard model dispatch choice = S.component do
+    right <- Signal.dropRepeats (model <#> \state -> state.complete && choice.word == word)
+    let
+      wrong = model <#> \state -> not state.complete && state.wrong == Just choice.word
+      classes isRight isWrong = "reading-picture" <> (if isRight then " is-right" else "") <> (if isWrong then " is-wrong" else "")
+    pure $ root $
+      <button
+        class={classes <$> right <*> wrong}
+        disabled={_.complete <$> model}
+        aria-label={choice.word}
+        onclick={dispatch (Pick choice.word)}
+      >
+        <span aria-hidden="true">{choice.picture}</span>
+        {right <#> \correct -> if correct then [ WordUI.sparkles ] else []}
+      </button>
+
+handleAction :: SignalSource State -> (Aff Unit -> Effect (Effect Unit)) -> (Output -> Effect Unit) -> Action -> Aff Unit
+handleAction model runTask onOutput = action
+  where
+  get = liftEffect model.readT1
+  modify = liftEffect <<< model.modifyT1
+  raise = liftEffect <<< onOutput
+
+  action = case _ of
+    Initialize -> do
+      state <- get
+      say (state.input.greeting <> prompt)
+      liftEffect $ void $ runTask do
+        delay (Milliseconds 12000.0)
+        done <- (_.complete <$> get)
+        unless done do
+          modify _ { hinted = true }
+          say hint
+    Repeat -> do
+      state <- get
+      unless state.complete (say (if state.hinted then hint else prompt))
+    Exit -> do
+      liftEffect Speech.cancel
+      raise Quit
+    Pick choice -> do
+      state <- get
+      unless state.complete $
+        if choice == state.input.plan.target.word then do
+          modify _ { complete = true }
+          playSound (Chimes.found 0)
+          let
+            praise = Random.evalGen (Random.pick Round.praise) (Random.mkSeed state.input.seed)
+          delay (Milliseconds 240.0)
+          playSound Chimes.fanfare
+          Speech.speak state.input.speech (praise <> " You read " <> choice <> "!")
+          delay (Milliseconds 650.0)
+          raise (Finished (state.wrong == Nothing && not state.hinted))
+        else do
+          modify _ { wrong = Just choice }
+          playSound Chimes.mistake
+          say ("Try another picture. " <> if state.hinted then hint else prompt)
+
+  say :: String -> Aff Unit
+  say line = do
+    speech <- (_.input.speech <$> get)
+    liftEffect (Speech.say speech line)
+
+  playSound :: Array Sound.Note -> Aff Unit
+  playSound notes = do
+    audio <- (_.input.audio <$> get)
+    for_ audio \engine -> liftEffect (Sound.play engine notes)
