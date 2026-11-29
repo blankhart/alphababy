@@ -254,7 +254,7 @@ planBuilding theme enabled = do
         Treasure -> "Fill the locks to open the treasure chest. "
     extras <- map (Array.take 2) (Random.shuffle distractors)
     tiles <- Random.shuffle (needed <> extras)
-    pure { theme, word, picture, letters, tiles, prompt: job <> "Tap the letters in order to spell " <> word <> ". " <> word <> "." }
+    pure { theme, word, picture, letters, tiles, prompt: job <> "Drag each letter to its spot to spell " <> word <> ". " <> word <> "." }
 
 type ReadingPlan =
   { target :: PictureWord
@@ -272,13 +272,22 @@ planReading roundIndex enabled = do
     pool = if Array.null preferred then words else preferred
   for (NonEmptyArray.fromArray pool) \targets -> do
     target <- Random.pick targets
-    others <- Random.shuffle (Array.filter (\entry -> entry.picture /= target.picture) Content.readingWords)
+    shuffled <- Random.shuffle (Array.filter (\entry -> entry.picture /= target.picture && entry.word /= target.word) Content.readingWords)
     let
-      -- A near match gives the player a reason to sound out the whole word.
-      close = Array.take 1 (Array.filter (Content.differsByOne target.word <<< _.word) others)
-      distractors = close <> Array.take (3 - Array.length close) (Array.difference others close)
+      others = Array.nubByEq (\a b -> a.picture == b.picture) shuffled
+      -- Prioritize near spellings and shared beginnings or endings so one
+      -- letter alone rarely identifies the answer.
+      close = Array.take 4 (Array.filter (Content.differsByOne target.word <<< _.word) others)
+      afterClose = Array.difference others close
+      related = Array.take (4 - Array.length close) (Array.filter (sharesWordEdge target.word <<< _.word) afterClose)
+      similar = close <> related
+      distractors = similar <> Array.take (7 - Array.length similar) (Array.difference afterClose related)
     choices <- Random.shuffle (Array.cons target distractors)
     pure { target, choices }
+
+sharesWordEdge :: String -> String -> Boolean
+sharesWordEdge target word =
+  CodeUnits.take 1 target == CodeUnits.take 1 word || CodeUnits.takeRight 2 target == CodeUnits.takeRight 2 word
 
 enabledWords :: Array Skill -> Array PictureWord -> Array PictureWord
 enabledWords enabled =

@@ -439,7 +439,7 @@ testReading = do
   assert' "disabling Reading words skips picture matching"
     (not (isJust (reading (activityAt wordGames (Array.filter ((_ /= Words) <<< _.group) skills) 1))))
   assert' "one enabled picture word still has several picture choices" case reading (activityAt wordGames (Array.filter ((_ == SkillId "word:bus") <<< _.id) skills) 1) of
-    Just { target, choices } -> target.word == "bus" && Array.length choices == 4
+    Just { target, choices } -> target.word == "bus" && Array.length choices == 8
     Nothing -> false
   let
     vowels = map (\(Tuple vowel _) -> vowel) Content.shortVowels
@@ -454,5 +454,16 @@ testReading = do
       selected = Random.evalGen (Round.planReading 0 enabled) (Random.mkSeed 37)
     assert' ("one correct picture for " <> word.word) case selected of
       Just { target, choices } ->
-        target == word && Array.length (Array.nub (map _.picture choices)) == 4 && Array.length (Array.filter (_ == target) choices) == 1
+        target == word
+          && Array.length choices == 8
+          && Array.length (Array.nub (map _.picture choices)) == 8
+          && Array.length (Array.nub (map _.word choices)) == 8
+          && Array.length (Array.filter (_ == target) choices) == 1
       Nothing -> false
+
+  let
+    onlyPan = Array.filter ((_ == SkillId "word:pan") <<< _.id) skills
+    withNearMatches = Random.evalGen (Round.planReading 0 onlyPan) (Random.mkSeed 37)
+  assert' "picture matching includes several near spellings when they are available" case withNearMatches of
+    Just { choices } -> Array.length (Array.filter (Content.differsByOne "pan" <<< _.word) choices) >= 3
+    Nothing -> false

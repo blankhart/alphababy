@@ -456,21 +456,15 @@ button {
   color: #281336;
 }
 
-.word-piece:is(.is-next, .is-hint) .word-piece-glyph {
+.word-piece:is(.is-hovered, .is-hint) .word-piece-glyph {
   border-color: #fff1a8;
-}
-
-.word-piece:is(.is-next, .is-hint) .word-piece-glyph::after {
-  content: "";
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: #fff1a8;
-}
-
-.word-piece.is-hint .word-piece-glyph {
   background: #fff0a329;
   box-shadow: 0 0 11px #fff0a36b;
+}
+
+.word-piece.is-wrong .word-piece-glyph {
+  background: #f7aac1;
+  animation: word-shake 280ms ease;
 }
 
 .word-piece.is-filled .word-piece-glyph {
@@ -563,6 +557,8 @@ button {
 
 .word-tile {
   width: var(--tile);
+  cursor: grab;
+  touch-action: none;
   min-height: 44px;
   aspect-ratio: 1;
   border: 2px solid #fff9;
@@ -579,6 +575,7 @@ button {
 .reading-picture:active { transform: translateY(3px); }
 
 .word-tile:focus-visible,
+.word-piece:focus-visible,
 .word-clue:focus-visible,
 .reading-picture:focus-visible,
 .word-game .hud-speak:focus-visible {
@@ -592,10 +589,24 @@ button {
   animation: word-shake 280ms ease;
 }
 
-.word-tile.is-hint {
+.word-tile:is(.is-hint, .is-selected) {
   background: #fff3b8;
   border-color: #fff7d2;
   box-shadow: 0 4px 0 #e9ae6e, 0 0 17px 3px #ffdc8cba;
+}
+
+.word-tile.is-dragging {
+  opacity: 0.36;
+  cursor: grabbing;
+}
+
+.word-drag-tile {
+  position: fixed;
+  z-index: 8;
+  pointer-events: none;
+  transform: translate(-50%, -66%) rotate(-6deg);
+  border-color: #fff3bb;
+  box-shadow: 0 8px 18px #210735c2;
 }
 
 @keyframes word-shake {
@@ -651,6 +662,7 @@ button {
 
 @media (prefers-reduced-motion: reduce) {
   .word-tile.is-wrong,
+  .word-piece.is-wrong .word-piece-glyph,
   .word-piece.is-filled .word-piece-glyph,
   .reading-picture.is-wrong,
   .word-sparkles span,
@@ -895,10 +907,10 @@ button {
 }
 
 .reading-pictures {
-  --picture-size: clamp(62px, min(19vw, 26dvh), 120px);
+  --picture-size: clamp(44px, min(21vw, 21dvh), 108px);
   display: grid;
   grid-template-columns: repeat(4, var(--picture-size));
-  gap: clamp(8px, 2vw, 15px);
+  gap: clamp(7px, 2vw, 15px);
 }
 
 .reading-picture {
@@ -924,11 +936,6 @@ button {
 
 @media (max-width: 540px) and (orientation: portrait) {
   .word-reader .word-stage { width: min(100%, 360px); }
-
-  .reading-pictures {
-    --picture-size: clamp(75px, min(35vw, 18dvh), 126px);
-    grid-template-columns: repeat(2, var(--picture-size));
-  }
 }
 
 /* Between rounds ------------------------------------------------------ */
