@@ -13,7 +13,7 @@ Alphababy is a PureScript PWA of reading/phonics games for a 4-year-old who cann
 
 ## Architecture
 
-A Halogen app with a canvas playfield. Pure logic is kept separate from browser bindings:
+A Screamer app with PSX views and a canvas playfield. Pure logic is kept separate from browser bindings:
 
 - `Alphababy.Content` — every skill (what to find, prompts, look-alikes, prerequisites) in teaching order. All spoken wording lives here; letters are spoken by written-out names (`letterName`) because TTS reads isolated letters inconsistently.
 - `Alphababy.Progress` — mastery tracking, unlocking (at most `learningCap` items being learned), and skill selection.
@@ -30,9 +30,9 @@ Web shell: `index.html` → `entry.js` (imports Andika font, `styles.css`, and t
 
 ## Commands
 
-- `npm run dev` — compile, bundle with purs-backend-es, and serve with vite
-- `npm run build` — production build into `dist/`
-- `npm test` / `spago test` — run `Test.Main` (pure logic: content integrity, scheduling, round plans, physics, handwriting scoring, codec)
-- `npm run format` / `npm run format:check` — purs-tidy
+- `npm run dev` — lower PSX, compile, bundle with purs-backend-es, and serve with Vite
+- `npm run build` — production build into `dist/`; Vite defines `__DEV__` as `false` there, which turns off Screamer's development checks (dev and tests keep them on)
+- `npm test` — run `Test.Main` (pure logic: content integrity, scheduling, round plans, physics, handwriting scoring, codec)
+- `npm run format` / `npm run format:check` — PSX and purs-tidy
 - `npm run validate` — format check, tests, build
-- `spago build`, `spago install <pkg>` — spago uses `spago.yaml` (registry package set)
+- `npm run build:purs` — lower PSX and compile the app using the dependencies pinned by Spago

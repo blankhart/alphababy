@@ -1,0 +1,24 @@
+module Alphababy.UI.Face (face) where
+
+import Prelude
+
+import Alphababy.Content (Face(..))
+import Data.Array as Array
+import Screamer (Element)
+import Screamer.Psx (root)
+
+-- | A ball label as HTML, for hints and the progress panel.
+face :: Face -> Element
+face = root <<< case _ of
+  Glyphs segments ->
+    <span class="face glyphs">
+      {
+        map
+          ( \s ->
+              <span class={if s.emphasis then "em" else "plain"}>{s.text}</span>
+          )
+          segments
+      }
+    </span>
+  Picture emoji -> <span class="face picture">{emoji}</span>
+  Pips n -> <span class="face pips">{Array.fold (Array.replicate n "⭐")}</span>

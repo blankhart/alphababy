@@ -13,24 +13,28 @@
             "datetime",
             "effect",
             "either",
+            "exceptions",
             "foldable-traversable",
             "foreign-object",
-            "halogen",
-            "halogen-subscriptions",
             "integers",
             "js-timers",
             "maybe",
             "nonempty",
             "now",
+            "nullable",
             "numbers",
             "ordered-collections",
             "prelude",
             "refs",
+            "screamer",
+            "screamer-psx",
             "strings",
             "tuples",
+            "unsafe-coerce",
             "web-dom",
             "web-events",
             "web-html",
+            "web-pointerevents",
             "web-storage",
             "web-uievents"
           ]
@@ -39,6 +43,19 @@
           "dependencies": [
             "assert"
           ]
+        }
+      },
+      "alphababy-psx": {
+        "path": "tooling",
+        "core": {
+          "dependencies": [
+            "effect",
+            "prelude",
+            "psx-cli"
+          ]
+        },
+        "test": {
+          "dependencies": []
         }
       }
     },
@@ -698,7 +715,48 @@
         "zipperarray": "2.0.0"
       }
     },
-    "extra_packages": {}
+    "extra_packages": {
+      "psx-cli": {
+        "git": "https://github.com/blankhart/psx.git",
+        "ref": "0a60356a0f376071fa4e96f645a82fd19099ce6c",
+        "subdir": "packages/psx-cli"
+      },
+      "psx-cst": {
+        "git": "https://github.com/blankhart/psx.git",
+        "ref": "0a60356a0f376071fa4e96f645a82fd19099ce6c",
+        "subdir": "packages/psx-cst"
+      },
+      "psx-fmt": {
+        "git": "https://github.com/blankhart/psx.git",
+        "ref": "0a60356a0f376071fa4e96f645a82fd19099ce6c",
+        "subdir": "packages/psx-fmt"
+      },
+      "psx-html-data": {
+        "git": "https://github.com/blankhart/psx.git",
+        "ref": "0a60356a0f376071fa4e96f645a82fd19099ce6c",
+        "subdir": "packages/psx-html-data"
+      },
+      "psx-lower": {
+        "git": "https://github.com/blankhart/psx.git",
+        "ref": "0a60356a0f376071fa4e96f645a82fd19099ce6c",
+        "subdir": "packages/psx-lower"
+      },
+      "screamer": {
+        "git": "https://github.com/blankhart/purescript-screamer.git",
+        "ref": "v0.2.2",
+        "subdir": "packages/screamer"
+      },
+      "screamer-psx": {
+        "git": "https://github.com/blankhart/purescript-screamer.git",
+        "ref": "v0.2.2",
+        "subdir": "packages/screamer-psx"
+      },
+      "screamer-reactive": {
+        "git": "https://github.com/blankhart/purescript-screamer.git",
+        "ref": "v0.2.2",
+        "subdir": "packages/screamer-reactive"
+      }
+    }
   },
   "packages": {
     "aff": {
@@ -720,6 +778,16 @@
         "tailrec",
         "transformers",
         "unsafe-coerce"
+      ]
+    },
+    "ansi": {
+      "type": "registry",
+      "version": "7.0.0",
+      "integrity": "sha256-tOUaXJFzPSfBVAqLI8hc+Tz2M1rg16cXqyHaK/3SmFg=",
+      "dependencies": [
+        "foldable-traversable",
+        "lists",
+        "prelude"
       ]
     },
     "argonaut-codecs": {
@@ -914,21 +982,23 @@
         "type-equality"
       ]
     },
-    "dom-indexed": {
+    "dodo-printer": {
       "type": "registry",
-      "version": "13.0.0",
-      "integrity": "sha256-Tr9uDQdmKN4TUGMg1/4KzsVu5zPa8OqKB4N6/S2a8vU=",
+      "version": "2.2.3",
+      "integrity": "sha256-z6LZV9tXQPBZvHqzUYyCYGB7zHq6u7TOgV6Pr0wiobs=",
       "dependencies": [
-        "datetime",
-        "media-types",
+        "ansi",
+        "either",
+        "foldable-traversable",
+        "integers",
+        "lists",
+        "maybe",
+        "newtype",
+        "partial",
         "prelude",
+        "safe-coerce",
         "strings",
-        "web-clipboard",
-        "web-events",
-        "web-html",
-        "web-pointerevents",
-        "web-touchevents",
-        "web-uievents"
+        "tuples"
       ]
     },
     "effect": {
@@ -986,6 +1056,25 @@
         "unsafe-coerce"
       ]
     },
+    "filterable": {
+      "type": "registry",
+      "version": "5.0.0",
+      "integrity": "sha256-be7ci1Bzwud2waqoCtNGsTBZbt7fi+gCLvGddQQRJ3A=",
+      "dependencies": [
+        "arrays",
+        "control",
+        "either",
+        "foldable-traversable",
+        "identity",
+        "lists",
+        "maybe",
+        "newtype",
+        "ordered-collections",
+        "prelude",
+        "st",
+        "tuples"
+      ]
+    },
     "foldable-traversable": {
       "type": "registry",
       "version": "6.0.0",
@@ -1040,16 +1129,6 @@
         "unsafe-coerce"
       ]
     },
-    "fork": {
-      "type": "registry",
-      "version": "6.0.0",
-      "integrity": "sha256-0keBVeZZg1eCZEy/En1CohVW829gQUqKtqBNIRa93/A=",
-      "dependencies": [
-        "aff",
-        "prelude",
-        "transformers"
-      ]
-    },
     "free": {
       "type": "registry",
       "version": "7.1.0",
@@ -1067,23 +1146,6 @@
         "prelude",
         "tailrec",
         "transformers",
-        "tuples",
-        "unsafe-coerce"
-      ]
-    },
-    "freeap": {
-      "type": "registry",
-      "version": "7.0.0",
-      "integrity": "sha256-e7SiV9rg+rVARsU9cxA/02sps7ubogvVgYwj8nWosX4=",
-      "dependencies": [
-        "const",
-        "either",
-        "gen",
-        "lists",
-        "newtype",
-        "nonempty",
-        "prelude",
-        "tailrec",
         "tuples",
         "unsafe-coerce"
       ]
@@ -1131,92 +1193,6 @@
         "tailrec",
         "tuples",
         "unfoldable"
-      ]
-    },
-    "halogen": {
-      "type": "registry",
-      "version": "7.0.0",
-      "integrity": "sha256-YrUm27QEiE1DyGaGJ5MNLVg4H/P3gnX/NVv1gRtWjB4=",
-      "dependencies": [
-        "aff",
-        "bifunctors",
-        "console",
-        "control",
-        "dom-indexed",
-        "effect",
-        "either",
-        "exceptions",
-        "foldable-traversable",
-        "foreign",
-        "fork",
-        "free",
-        "freeap",
-        "functions",
-        "halogen-subscriptions",
-        "halogen-vdom",
-        "lazy",
-        "lists",
-        "maybe",
-        "media-types",
-        "newtype",
-        "ordered-collections",
-        "parallel",
-        "prelude",
-        "profunctor",
-        "refs",
-        "strings",
-        "tailrec",
-        "transformers",
-        "tuples",
-        "unfoldable",
-        "unsafe-coerce",
-        "unsafe-reference",
-        "web-clipboard",
-        "web-dom",
-        "web-events",
-        "web-file",
-        "web-html",
-        "web-touchevents",
-        "web-uievents"
-      ]
-    },
-    "halogen-subscriptions": {
-      "type": "registry",
-      "version": "2.0.0",
-      "integrity": "sha256-1eBtVZENgGtKuOY9H0iuYD3dO1CSqmOIyhYe4OhypOU=",
-      "dependencies": [
-        "arrays",
-        "contravariant",
-        "control",
-        "effect",
-        "foldable-traversable",
-        "maybe",
-        "prelude",
-        "refs",
-        "safe-coerce",
-        "unsafe-reference"
-      ]
-    },
-    "halogen-vdom": {
-      "type": "registry",
-      "version": "8.0.0",
-      "integrity": "sha256-jk6aj/tH630skFVk6mB5Q+0g2zb897KX72T63fJhJ2Y=",
-      "dependencies": [
-        "arrays",
-        "bifunctors",
-        "effect",
-        "foreign",
-        "foreign-object",
-        "functions",
-        "maybe",
-        "newtype",
-        "nullable",
-        "prelude",
-        "refs",
-        "tuples",
-        "unsafe-coerce",
-        "web-dom",
-        "web-events"
       ]
     },
     "identity": {
@@ -1287,6 +1263,39 @@
         "prelude"
       ]
     },
+    "language-cst-parser": {
+      "type": "registry",
+      "version": "0.14.1",
+      "integrity": "sha256-tnue0oM2/EmyNJmLoJDnmUDfinKLJHi2fcSGt7d6ewU=",
+      "dependencies": [
+        "arrays",
+        "const",
+        "control",
+        "either",
+        "enums",
+        "foldable-traversable",
+        "free",
+        "functions",
+        "functors",
+        "identity",
+        "integers",
+        "lazy",
+        "lists",
+        "maybe",
+        "newtype",
+        "numbers",
+        "ordered-collections",
+        "partial",
+        "prelude",
+        "st",
+        "strings",
+        "transformers",
+        "tuples",
+        "typelevel-prelude",
+        "unfoldable",
+        "unsafe-coerce"
+      ]
+    },
     "lazy": {
       "type": "registry",
       "version": "6.0.0",
@@ -1344,6 +1353,107 @@
       "dependencies": [
         "prelude",
         "safe-coerce"
+      ]
+    },
+    "node-buffer": {
+      "type": "registry",
+      "version": "9.0.0",
+      "integrity": "sha256-RdQjilmEHqsT4fwpCr8Mavw8KTafYrS3ZM6zeAAVAl8=",
+      "dependencies": [
+        "arraybuffer-types",
+        "effect",
+        "functions",
+        "maybe",
+        "nullable",
+        "partial",
+        "prelude",
+        "st",
+        "unsafe-coerce"
+      ]
+    },
+    "node-event-emitter": {
+      "type": "registry",
+      "version": "3.0.0",
+      "integrity": "sha256-wodx71NxJBPXOaawFn01V1ByYB2vT+I3RuV2giOVKMg=",
+      "dependencies": [
+        "effect",
+        "either",
+        "functions",
+        "maybe",
+        "nullable",
+        "prelude",
+        "unsafe-coerce"
+      ]
+    },
+    "node-fs": {
+      "type": "registry",
+      "version": "9.2.0",
+      "integrity": "sha256-fxioTSm9y47WuYs9F/7nxCh/RVDCl3Kr3Hg779J4SJA=",
+      "dependencies": [
+        "aff",
+        "datetime",
+        "effect",
+        "either",
+        "enums",
+        "exceptions",
+        "functions",
+        "integers",
+        "js-date",
+        "maybe",
+        "node-buffer",
+        "node-path",
+        "node-streams",
+        "nullable",
+        "partial",
+        "prelude",
+        "strings"
+      ]
+    },
+    "node-path": {
+      "type": "registry",
+      "version": "5.0.1",
+      "integrity": "sha256-j7n/SmpVz0FOMJl4XZop3ofJ+MeIPkMNqUEUKHEL6Us=",
+      "dependencies": [
+        "effect"
+      ]
+    },
+    "node-process": {
+      "type": "registry",
+      "version": "11.2.0",
+      "integrity": "sha256-onzKeNmaeYfN3HSDPqSFTrrP2Yl9tnVsfKKhnf2plxM=",
+      "dependencies": [
+        "effect",
+        "exceptions",
+        "foreign",
+        "foreign-object",
+        "maybe",
+        "node-event-emitter",
+        "node-streams",
+        "nullable",
+        "posix-types",
+        "prelude",
+        "strings"
+      ]
+    },
+    "node-streams": {
+      "type": "registry",
+      "version": "9.0.1",
+      "integrity": "sha256-yuVGm/R/tBr4Nphi+a1a984Z0fkmN9Q5wWtSmbmJTpA=",
+      "dependencies": [
+        "aff",
+        "arrays",
+        "effect",
+        "either",
+        "exceptions",
+        "maybe",
+        "node-buffer",
+        "node-event-emitter",
+        "nullable",
+        "prelude",
+        "refs",
+        "st",
+        "tailrec",
+        "unsafe-coerce"
       ]
     },
     "nonempty": {
@@ -1443,6 +1553,16 @@
       "integrity": "sha256-mdrlJBAgFMh79hNRW39uv7c+BwnnaOrAMmdh7+VhEhs=",
       "dependencies": []
     },
+    "posix-types": {
+      "type": "registry",
+      "version": "6.0.0",
+      "integrity": "sha256-Je5jG439F/SFO/IvVevZnWVxDIonrehlKuJkefP2lHE=",
+      "dependencies": [
+        "maybe",
+        "newtype",
+        "prelude"
+      ]
+    },
     "prelude": {
       "type": "registry",
       "version": "6.0.2",
@@ -1461,6 +1581,114 @@
         "invariant",
         "newtype",
         "prelude",
+        "tuples"
+      ]
+    },
+    "psx-cli": {
+      "type": "git",
+      "url": "https://github.com/blankhart/psx.git",
+      "rev": "0a60356a0f376071fa4e96f645a82fd19099ce6c",
+      "subdir": "packages/psx-cli",
+      "dependencies": [
+        "argonaut-core",
+        "arrays",
+        "console",
+        "effect",
+        "either",
+        "foldable-traversable",
+        "foreign-object",
+        "functions",
+        "integers",
+        "language-cst-parser",
+        "maybe",
+        "node-buffer",
+        "node-fs",
+        "node-path",
+        "node-process",
+        "prelude",
+        "psx-cst",
+        "psx-fmt",
+        "psx-html-data",
+        "psx-lower",
+        "strings",
+        "tuples"
+      ]
+    },
+    "psx-cst": {
+      "type": "git",
+      "url": "https://github.com/blankhart/psx.git",
+      "rev": "0a60356a0f376071fa4e96f645a82fd19099ce6c",
+      "subdir": "packages/psx-cst",
+      "dependencies": [
+        "arrays",
+        "effect",
+        "either",
+        "foldable-traversable",
+        "functions",
+        "language-cst-parser",
+        "lists",
+        "maybe",
+        "prelude",
+        "psx-html-data",
+        "refs",
+        "strings",
+        "tuples"
+      ]
+    },
+    "psx-fmt": {
+      "type": "git",
+      "url": "https://github.com/blankhart/psx.git",
+      "rev": "0a60356a0f376071fa4e96f645a82fd19099ce6c",
+      "subdir": "packages/psx-fmt",
+      "dependencies": [
+        "arrays",
+        "dodo-printer",
+        "either",
+        "foldable-traversable",
+        "language-cst-parser",
+        "maybe",
+        "prelude",
+        "psx-cst",
+        "psx-lower",
+        "strings",
+        "tidy",
+        "tuples"
+      ]
+    },
+    "psx-html-data": {
+      "type": "git",
+      "url": "https://github.com/blankhart/psx.git",
+      "rev": "0a60356a0f376071fa4e96f645a82fd19099ce6c",
+      "subdir": "packages/psx-html-data",
+      "dependencies": [
+        "arrays",
+        "foreign-object",
+        "maybe",
+        "prelude",
+        "strings"
+      ]
+    },
+    "psx-lower": {
+      "type": "git",
+      "url": "https://github.com/blankhart/psx.git",
+      "rev": "0a60356a0f376071fa4e96f645a82fd19099ce6c",
+      "subdir": "packages/psx-lower",
+      "dependencies": [
+        "arrays",
+        "either",
+        "enums",
+        "foldable-traversable",
+        "foreign-object",
+        "integers",
+        "language-cst-parser",
+        "lists",
+        "maybe",
+        "newtype",
+        "prelude",
+        "psx-cst",
+        "psx-html-data",
+        "strings",
+        "transformers",
         "tuples"
       ]
     },
@@ -1488,6 +1716,63 @@
       "version": "2.0.0",
       "integrity": "sha256-EJrxtKt5xC7TYjBZrSBO/J7Aw3DmtilYjt4olpAXWVc=",
       "dependencies": [
+        "unsafe-coerce"
+      ]
+    },
+    "screamer": {
+      "type": "git",
+      "url": "https://github.com/blankhart/purescript-screamer.git",
+      "rev": "aafbc3d77535c7e3afa509af5bb0dd99f4990da1",
+      "subdir": "packages/screamer",
+      "dependencies": [
+        "effect",
+        "exceptions",
+        "prelude",
+        "record",
+        "screamer-reactive",
+        "unsafe-coerce",
+        "web-clipboard",
+        "web-dom",
+        "web-events",
+        "web-html",
+        "web-pointerevents",
+        "web-touchevents",
+        "web-uievents"
+      ]
+    },
+    "screamer-psx": {
+      "type": "git",
+      "url": "https://github.com/blankhart/purescript-screamer.git",
+      "rev": "aafbc3d77535c7e3afa509af5bb0dd99f4990da1",
+      "subdir": "packages/screamer-psx",
+      "dependencies": [
+        "arrays",
+        "effect",
+        "maybe",
+        "prelude",
+        "screamer",
+        "screamer-reactive",
+        "tuples",
+        "web-events",
+        "web-uievents"
+      ]
+    },
+    "screamer-reactive": {
+      "type": "git",
+      "url": "https://github.com/blankhart/purescript-screamer.git",
+      "rev": "aafbc3d77535c7e3afa509af5bb0dd99f4990da1",
+      "subdir": "packages/screamer-reactive",
+      "dependencies": [
+        "control",
+        "effect",
+        "either",
+        "exceptions",
+        "filterable",
+        "maybe",
+        "prelude",
+        "record",
+        "tuples",
+        "typelevel-prelude",
         "unsafe-coerce"
       ]
     },
@@ -1539,6 +1824,27 @@
         "partial",
         "prelude",
         "refs"
+      ]
+    },
+    "tidy": {
+      "type": "registry",
+      "version": "0.11.1",
+      "integrity": "sha256-YVBajrHqEC0A5OpY5QwXgDzkqbdVs+Ym7qIM/A64MGA=",
+      "dependencies": [
+        "arrays",
+        "control",
+        "dodo-printer",
+        "either",
+        "foldable-traversable",
+        "language-cst-parser",
+        "lists",
+        "maybe",
+        "newtype",
+        "ordered-collections",
+        "partial",
+        "prelude",
+        "strings",
+        "tuples"
       ]
     },
     "transformers": {
@@ -1605,14 +1911,6 @@
       "version": "6.0.0",
       "integrity": "sha256-0L1QsaY20OILjfU5TV72d3U/tSjhmL9hJ32WMp857Lk=",
       "dependencies": []
-    },
-    "unsafe-reference": {
-      "type": "registry",
-      "version": "5.0.0",
-      "integrity": "sha256-ttSJTQUnK8AK2eGOsfRxLUJEDPL6pnmExjbiOqfwC6I=",
-      "dependencies": [
-        "prelude"
-      ]
     },
     "web-clipboard": {
       "type": "registry",

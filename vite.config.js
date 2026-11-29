@@ -1,9 +1,12 @@
 import { defineConfig } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
 
-export default defineConfig({
+export default defineConfig(({ command }) => ({
   base: "./",
   server: { host: true },
+  // Screamer's development checks stay on for `npm run dev` and tests, and
+  // are compiled out of production bundles (see Screamer's README).
+  define: command === "build" ? { __DEV__: "false" } : {},
   plugins: [
     VitePWA({
       injectRegister: "auto",
@@ -35,4 +38,4 @@ export default defineConfig({
       },
     }),
   ],
-});
+}));

@@ -1,0 +1,327 @@
+module Alphababy.Component.Building
+  ( Input
+  , Output(..)
+  , component
+  ) where
+
+import Prelude
+
+import Alphababy.Capability.Sound (Audio)
+import Alphababy.Capability.Sound as Sound
+import Alphababy.Capability.Speech (SpeechOptions)
+import Alphababy.Capability.Speech as Speech
+import Alphababy.Capability.Tasks (scopedTasks)
+import Alphababy.Chimes as Chimes
+import Alphababy.Component.Hold as Hold
+import Alphababy.Content as Content
+import Alphababy.Random as Random
+import Alphababy.Round (BuildingPlan, BuildingTheme(..))
+import Alphababy.Round as Round
+import Alphababy.UI.Word as WordUI
+import Data.Array as Array
+import Data.Foldable (for_)
+import Data.Maybe (Maybe(..), maybe)
+import Data.Time.Duration (Milliseconds(..))
+import Effect (Effect)
+import Effect.Aff (Aff, delay)
+import Effect.Class (liftEffect)
+import Screamer (Element, Signal, signalSource)
+import Screamer as S
+import Screamer.Html.Handlers as Handlers
+import Screamer.Psx (root)
+import Screamer.Signal as Signal
+import Screamer.Source (SignalSource)
+
+type Input =
+  { plan :: BuildingPlan
+  , speech :: SpeechOptions
+  , audio :: Maybe Audio
+  , seed :: Int
+  , greeting :: String
+  }
+
+data Output
+  = Finished Boolean
+  | Quit
+
+type State =
+  { input :: Input
+  , placed :: Int
+  , wrong :: Maybe String
+  , misses :: Int
+  , hint :: Boolean
+  , firstTry :: Boolean
+  , hintTimer :: Maybe (Effect Unit)
+  , status :: String
+  }
+
+data Action
+  = Initialize
+  | Pick String
+  | ClearMistake String
+  | Repeat
+  | Exit
+
+component :: Input -> (Output -> Effect Unit) -> Element
+component input onOutput = S.component do
+  model <- liftEffect $ signalSource
+    { input
+    , placed: 0
+    , wrong: Nothing
+    , misses: 0
+    , hint: false
+    , firstTry: true
+    , hintTimer: Nothing
+    , status: ""
+    }
+  runTask <- scopedTasks
+  let
+    dispatch = void <<< runTask <<< handleAction model runTask onOutput
+    complete = completed <$> model.signal
+  liftEffect (dispatch Initialize)
+  pure $ root $
+    <main
+      class={
+        complete <#> \done -> "game word-game word-builder " <> scene.className
+          <> if done then " is-complete" else ""
+      }
+    >
+      <header class="word-heading">
+        <h1>{scene.title}</h1>
+        <p>Tap the letters in order.</p>
+      </header>
+      <div class="word-stage">
+        <div class="word-stage-top">
+          <button
+            class="word-clue"
+            aria-label={"Hear the word " <> plan.word}
+            title="Hear the word"
+            disabled={complete}
+            onclick={dispatch Repeat}
+          >
+            <span aria-hidden="true">{plan.picture}</span>
+            <span class="word-clue-speak" aria-hidden="true">🔊</span>
+          </button>
+          {sceneArt plan.theme complete}
+        </div>
+        <div class="word-platform">
+          <div class="word-pieces" role="group" aria-label="Word slots">
+            {Array.mapWithIndex (piece model.signal plan.theme) plan.letters}
+            {
+              if plan.theme == Train then
+                <span class="word-engine" aria-hidden="true"></span>
+              else <></>
+            }
+          </div>
+        </div>
+      </div>
+      <div class="word-tiles" role="group" aria-label="Letter choices">
+        {map (tile model.signal dispatch) plan.tiles}
+      </div>
+      <div class="word-status" aria-live="polite">
+        {_.status <$> model.signal}
+      </div>
+      {WordUI.speakButton "Say it again" complete (dispatch Repeat)}
+      {Hold.component { label: "✕", title: "Hold to go home" } (dispatch Exit)}
+    </main>
+  where
+  plan = input.plan
+  scene = themeDetails plan.theme
+
+  tile model dispatch letter =
+    <button
+      class={classes <$> model}
+      disabled={unavailable <$> model}
+      onclick={dispatch (Pick letter)}
+      {Handlers.onAnimationEnd_ (const (dispatch (ClearMistake letter)))}
+    >
+      {letter}
+    </button>
+    where
+    unavailable state = completed state || (Array.elem letter plan.letters && not (Array.elem letter (Array.drop state.placed plan.letters)))
+    classes state = "word-tile"
+      <> (if state.wrong == Just letter then " is-wrong" else "")
+      <> (if state.hint && nextLetter state == Just letter then " is-hint" else "")
+
+piece :: Signal State -> BuildingTheme -> Int -> String -> Element
+piece model theme index letter = S.component do
+  filled <- Signal.dropRepeats (model <#> \state -> index < state.placed)
+  let
+    next = model <#> \state -> index == state.placed
+    classes isFilled isNext hint = "word-piece"
+      <> (if isFilled then " is-filled" else "")
+      <> (if isNext then if hint then " is-hint" else " is-next" else "")
+    slotLabel isFilled isNext = "Slot " <> show (index + 1)
+      <> if isFilled then ", " <> letter else if isNext then ", next" else ", empty"
+    flower = maybe "" identity (Array.index [ "🌼", "🌷", "🌻", "🌺" ] index)
+  pure $ root $
+    <div
+      class={classes <$> filled <*> next <*> (_.hint <$> model)}
+      role="img"
+      aria-label={slotLabel <$> filled <*> next}
+    >
+      <span class="word-piece-glyph">
+        {filled <#> \done -> if done then letter else ""}
+      </span>
+      {
+        filled <#> \done ->
+          if done && theme == Garden then
+            <span class="word-flower" aria-hidden="true">{flower}</span>
+          else <></>
+      }
+      {filled <#> \done -> if done then [ WordUI.sparkles ] else []}
+    </div>
+
+themeDetails :: BuildingTheme -> { title :: String, className :: String, success :: String }
+themeDetails = case _ of
+  Potions -> { title: "Potion Words", className: "word-potions", success: "The dragon feels better!" }
+  Train -> { title: "Word Train", className: "word-train", success: "There goes the train!" }
+  Rocket -> { title: "Rocket Launch", className: "word-rocket", success: "Blast off!" }
+  Garden -> { title: "Flower Garden", className: "word-garden", success: "Look at the flowers grow!" }
+  Treasure -> { title: "Treasure Chest", className: "word-treasure", success: "You opened the treasure chest!" }
+
+sceneArt :: BuildingTheme -> Signal Boolean -> Element
+sceneArt theme complete = root $ case theme of
+  Potions ->
+    <div
+      class={
+        complete <#> \done ->
+          if done then "word-dragon is-well" else "word-dragon"
+      }
+      role="img"
+      aria-label={
+        complete <#> \done ->
+          if done then "The baby dragon feels better"
+          else "The baby dragon feels sick"
+      }
+    >
+      <img class="dragon-sick" src="./word-building/dragon-sick.png" alt="">
+      <img class="dragon-well" src="./word-building/dragon-well.png" alt="">
+    </div>
+  Rocket ->
+    <div class="word-rocket-art" aria-hidden="true">
+      <span class="rocket-hull"></span>
+      <span class="rocket-fins"></span>
+      <span class="rocket-fire"></span>
+    </div>
+  Treasure ->
+    <div class="word-chest-art" aria-hidden="true">
+      <span class="word-chest-coins">🪙✨</span>
+      <span class="word-chest-lid"></span>
+    </div>
+  _ -> <></>
+
+completed :: State -> Boolean
+completed state = state.placed == Array.length state.input.plan.letters
+
+nextLetter :: State -> Maybe String
+nextLetter state = Array.index state.input.plan.letters state.placed
+
+handleAction :: SignalSource State -> (Aff Unit -> Effect (Effect Unit)) -> (Output -> Effect Unit) -> Action -> Aff Unit
+handleAction model runTask onOutput = action
+  where
+  get = liftEffect model.readT1
+  modify = liftEffect <<< model.modifyT1
+  raise = liftEffect <<< onOutput
+
+  action = case _ of
+    Initialize -> do
+      state <- get
+      say (state.input.greeting <> state.input.plan.prompt)
+      startHintTimer
+    Repeat -> do
+      state <- get
+      unless (completed state) do
+        case nextLetter state of
+          Just letter | state.hint -> say ("The word is " <> state.input.plan.word <> ". " <> hintLine letter)
+          _ -> say state.input.plan.prompt
+        startHintTimer
+    Exit -> do
+      liftEffect Speech.cancel
+      raise Quit
+    Pick letter -> do
+      state <- get
+      for_ (nextLetter state) \expected ->
+        if letter == expected then place letter
+        else do
+          modify _
+            { wrong = Just letter, misses = state.misses + 1, firstTry = false, status = "Try a different letter for this spot." }
+          playSound Chimes.mistake
+          if state.misses > 0 || state.hint then do
+            stopHintTimer
+            giveHint
+          else do
+            say ("Try a different letter for this spot. The word is " <> state.input.plan.word <> ".")
+            startHintTimer
+    ClearMistake letter -> do
+      wrong <- (_.wrong <$> get)
+      when (wrong == Just letter) (modify _ { wrong = Nothing })
+
+  place :: String -> Aff Unit
+  place letter = do
+    state <- get
+    let
+      placed = state.placed + 1
+      complete = placed == Array.length state.input.plan.letters
+      status =
+        if complete then "You spelled " <> state.input.plan.word <> "!"
+        else letter <> " fits in slot " <> show placed <> "."
+    modify _ { placed = placed, wrong = Nothing, misses = 0, hint = false, status = status }
+    playSound (Chimes.found state.placed)
+    if complete then do
+      stopHintTimer
+      celebrate
+      firstTry <- (_.firstTry <$> get)
+      raise (Finished firstTry)
+    else do
+      say (Content.letterName letter <> "!")
+      startHintTimer
+
+  startHintTimer :: Aff Unit
+  startHintTimer = do
+    stopHintTimer
+    state <- get
+    unless (completed state || state.hint) do
+      timer <- liftEffect $ runTask do
+        delay (Milliseconds 12000.0)
+        modify _ { hintTimer = Nothing }
+        giveHint
+      modify _ { hintTimer = Just timer }
+
+  stopHintTimer :: Aff Unit
+  stopHintTimer = do
+    timer <- (_.hintTimer <$> get)
+    liftEffect $ for_ timer identity
+    modify _ { hintTimer = Nothing }
+
+  hintLine :: String -> String
+  hintLine letter = "Try tapping " <> Content.letterName letter <> " next."
+
+  giveHint :: Aff Unit
+  giveHint = do
+    state <- get
+    for_ (nextLetter state) \letter -> do
+      modify _ { hint = true, firstTry = false, status = "Try " <> letter <> " in slot " <> show (state.placed + 1) <> "." }
+      say (hintLine letter)
+
+  celebrate :: Aff Unit
+  celebrate = do
+    state <- get
+    let
+      plan = state.input.plan
+      praise = Random.evalGen (Random.pick Round.praise) (Random.mkSeed state.input.seed)
+      result = (themeDetails plan.theme).success
+    delay (Milliseconds 240.0)
+    playSound Chimes.fanfare
+    Speech.speak state.input.speech (praise <> " You spelled " <> plan.word <> "! " <> result)
+    delay (Milliseconds 1400.0)
+
+  say :: String -> Aff Unit
+  say line = do
+    speech <- (_.input.speech <$> get)
+    liftEffect (Speech.say speech line)
+
+  playSound :: Array Sound.Note -> Aff Unit
+  playSound notes = do
+    audio <- (_.input.audio <$> get)
+    for_ audio \engine -> liftEffect (Sound.play engine notes)

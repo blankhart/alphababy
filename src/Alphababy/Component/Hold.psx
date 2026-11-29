@@ -1,0 +1,50 @@
+module Alphababy.Component.Hold (component) where
+
+import Prelude
+
+import Data.Foldable (for_)
+import Data.Maybe (Maybe(..))
+import Effect (Effect)
+import Effect.Class (liftEffect)
+import Effect.Ref as Ref
+import Effect.Timer (clearTimeout, setTimeout)
+import Screamer (Element, onCleanup, signalSource)
+import Screamer as S
+import Screamer.Html.Handlers as Handlers
+import Screamer.Psx (root)
+
+-- | A button for grown-ups: a short tap does not fire.
+component :: { label :: String, title :: String } -> Effect Unit -> Element
+component input fire = S.component do
+  timer <- liftEffect (Ref.new Nothing)
+  holding <- liftEffect (signalSource false)
+  let
+    release = do
+      active <- Ref.read timer
+      for_ active clearTimeout
+      Ref.write Nothing timer
+      holding.putT1 false
+
+    press = do
+      release
+      id <- setTimeout 1500 (release *> fire)
+      Ref.write (Just id) timer
+      holding.putT1 true
+
+    buttonClass held = if held then "hold-button holding" else "hold-button"
+  onCleanup do
+    active <- Ref.read timer
+    for_ active clearTimeout
+  pure $ root $
+    <button
+      class={buttonClass <$> holding.signal}
+      title={input.title}
+      {Handlers.onPointerDown_ (const press)}
+      {Handlers.onPointerUp_ (const release)}
+      {Handlers.onPointerLeave_ (const release)}
+      {Handlers.onPointerCancel_ (const release)}
+      {Handlers.onContextMenu_ (const release)}
+    >
+      <span class="hold-fill"></span>
+      <span class="hold-label">{input.label}</span>
+    </button>

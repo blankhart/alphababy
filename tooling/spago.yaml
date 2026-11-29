@@ -1,0 +1,8 @@
+package:
+  name: alphababy-psx
+  dependencies:
+    - effect
+    - prelude
+    - psx-cli
+  run:
+    main: Build.Psx

@@ -8,15 +8,17 @@
   },
   "scripts": {
     "build": "npm run build:purs && npm run build:backend && vite build --base ./",
-    "build:purs": "spago build",
+    "build:purs": "npm run generate:psx && spago build -p alphababy",
     "build:backend": "purs-backend-es bundle-app --main Main --platform browser --to app.js --source-maps",
     "dev": "npm run build:purs && npm run build:backend && vite",
     "preview": "vite preview",
-    "format": "purs-tidy format-in-place 'src/**/*.purs' 'test/**/*.purs'",
-    "format:check": "purs-tidy check 'src/**/*.purs' 'test/**/*.purs'",
+    "format": "npm run psx -- fmt --purs src && purs-tidy format-in-place 'src/*.purs' 'src/Alphababy/*.purs' 'src/Alphababy/{Capability,Render,Settings}/**/*.purs' 'test/**/*.purs' 'tooling/src/**/*.purs'",
+    "format:check": "npm run psx -- fmt --purs --check src && purs-tidy check 'src/*.purs' 'src/Alphababy/*.purs' 'src/Alphababy/{Capability,Render,Settings}/**/*.purs' 'test/**/*.purs' 'tooling/src/**/*.purs'",
     "icons": "node scripts/generate-icons.js",
-    "test": "spago test",
-    "validate": "npm run format:check && npm run test && npm run build"
+    "test": "npm run generate:psx && spago test -p alphababy",
+    "validate": "npm run format:check && npm run test && npm run build",
+    "generate:psx": "npm run psx -- build src",
+    "psx": "spago run -p alphababy-psx --"
   },
   "dependencies": {
     "@fontsource/andika": "5.3.0"

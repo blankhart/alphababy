@@ -1,0 +1,81 @@
+module Alphababy.UI.Progress
+  ( Rest
+  , panel
+  ) where
+
+import Prelude
+
+import Alphababy.Content (Skill, SkillId)
+import Alphababy.Content as Content
+import Alphababy.Progress (Progress, Status(..))
+import Alphababy.Progress as Progress
+import Data.Array as Array
+import Data.Maybe (Maybe(..))
+import Data.String as String
+import Effect (Effect)
+import Screamer (Element)
+import Screamer.Psx (root)
+
+-- | What happened in the round just finished.
+type Rest =
+  { sticker :: String
+  , earned :: Int
+  , practiced :: Maybe SkillId
+  , nowMastered :: Boolean
+  }
+
+type PanelInput =
+  { rest :: Rest
+  , progress :: Progress
+  , skills :: Array Skill
+  }
+
+-- | The between-rounds screen: the new sticker, the sticker book, and the
+-- | things she knows, as a row of gems per group.
+panel :: PanelInput -> Effect Unit -> Element
+panel { rest, progress, skills } onPlay = root $
+  <div class="rest">
+    <div class="rest-reward">
+      <div class="new-sticker">{rest.sticker}</div>
+      <div class="earned">{"+" <> show rest.earned <> " ⭐"}</div>
+    </div>
+    <button class="play-button rainbow" onclick={onPlay}>▶</button>
+    <div class="star-total">{"⭐ " <> show progress.stars}</div>
+    <div class="sticker-book">
+      {
+        map (\sticker -> <span class="sticker">{sticker}</span>)
+          (Array.takeEnd 40 progress.stickers)
+      }
+    </div>
+    <div class="know-list">{Array.mapMaybe groupRow Content.allGroups}</div>
+  </div>
+  where
+  groupRow group = do
+    let
+      unlocked = Array.filter (\s -> s.group == group && isUnlocked (Progress.status progress s.id)) skills
+    if Array.null unlocked then Nothing
+    else Just $
+      <div class="know-group">
+        <span class="know-badge" title={Content.groupTitle group}>
+          {Content.groupBadge group}
+        </span>
+        <div class="know-chips">{map chip unlocked}</div>
+      </div>
+
+  chip skill = do
+    let
+      state = case Progress.status progress skill.id of
+        Mastered _ -> "mastered"
+        Learning st | st.rounds == 0 -> "new"
+        _ -> "learning"
+      current = if Just skill.id == rest.practiced then [ "current" ] else []
+      writes = case Progress.statsFor skill.id progress of
+        Just st | Progress.canWrite st -> [ "writes" ]
+        _ -> []
+    <span class={String.joinWith " " ([ "chip", state ] <> current <> writes)}>
+      {skill.name}
+    </span>
+
+  isUnlocked = case _ of
+    Locked -> false
+    _ -> true
