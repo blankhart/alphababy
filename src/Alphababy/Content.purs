@@ -18,6 +18,9 @@ module Alphababy.Content
   , PictureWord
   , buildingWords
   , readingWords
+  , clearPicture
+  , pictureName
+  , soundUnits
   , differsByOne
   , shortVowels
   , WritingTask
@@ -738,6 +741,31 @@ readingWords = Array.filter (\entry -> entry.word /= "pup") buildingWords <>
   , { word: "hut", picture: "🛖" }
   , { word: "nut", picture: "🥜" }
   ]
+
+-- Pictures a young child is likely to call something else: 🥅 is a goal,
+-- 📌 a tack, 🛖 a house. They can still be the word she reads, but they are
+-- never offered as a look-alike, where the wrong name would decide the round.
+clearPicture :: PictureWord -> Boolean
+clearPicture entry = not (Array.elem entry.word [ "net", "pin", "hut" ])
+
+-- | How a picture is named in a sentence: "That's a pen."
+pictureName :: String -> String
+pictureName = case _ of
+  "milk" -> "milk"
+  word -> "a " <> word
+
+-- | A word split into the letters or letter pairs that make one sound, so
+-- | "ship" lights up as sh, i, p.
+soundUnits :: String -> Array String
+soundUnits word = go (CodeUnits.toCharArray word)
+  where
+  digraphs = [ "sh", "ch", "th", "ph", "ck", "ng", "wh" ]
+  go chars = case Array.uncons chars of
+    Nothing -> []
+    Just { head, tail } -> do
+      let pair = CodeUnits.fromCharArray [ head ] <> maybe "" CodeUnits.singleton (Array.head tail)
+      if Array.elem pair digraphs then Array.cons pair (go (Array.drop 1 tail))
+      else Array.cons (CodeUnits.singleton head) (go tail)
 
 decodableWords :: Array String
 decodableWords = Array.nub (cvcWords <> map _.word buildingWords <> map _.word readingWords)
