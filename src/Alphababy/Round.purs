@@ -254,7 +254,7 @@ planBuilding theme enabled = do
         Treasure -> "Fill the locks to open the treasure chest. "
     extras <- map (Array.take 2) (Random.shuffle distractors)
     tiles <- Random.shuffle (needed <> extras)
-    pure { theme, word, picture, letters, tiles, prompt: job <> "Drag each letter to its spot to spell " <> word <> ". " <> word <> "." }
+    pure { theme, word, picture, letters, tiles, prompt: job <> "Tap the letters in order to spell " <> word <> ". " <> word <> "." }
 
 type ReadingPlan =
   { target :: PictureWord
@@ -272,7 +272,7 @@ planReading roundIndex enabled = do
     pool = if Array.null preferred then words else preferred
   for (NonEmptyArray.fromArray pool) \targets -> do
     target <- Random.pick targets
-    shuffled <- Random.shuffle (Array.filter (\entry -> entry.picture /= target.picture && entry.word /= target.word) Content.readingWords)
+    shuffled <- Random.shuffle (Array.filter (\entry -> entry.picture /= target.picture && entry.word /= target.word && Content.clearPicture entry) Content.readingWords)
     let
       others = Array.nubByEq (\a b -> a.picture == b.picture) shuffled
       -- Prioritize near spellings and shared beginnings or endings so one

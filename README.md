@@ -36,14 +36,20 @@ to skip ahead, and resetting progress.
   specific spoken feedback ("it's facing the other way", "that looks like a
   dee", "you went off the path") and one more try; the second attempt ends
   the round either way.
-- Word-building rounds say and picture a short word. She drags each
-  letter into its matching spot, in any order. Correct drops sparkle, and
-  wrong drops wobble. The five themes rotate on rounds four
+- Word-building rounds say and picture a short word. She taps its letters
+  in order from left to right, or drags each one to the glowing spot. Each
+  correct letter fills the next spot with a sparkle. A wrong letter wobbles,
+  and a letter dropped on a later spot gets a nudge to start with the first
+  sound. The five themes rotate on rounds four
   and eight of each ten-round cycle. She can help a dragon, send off a train,
   launch a rocket, grow flowers, or open a treasure chest.
-- Read and Match shows a short word and eight pictures. She sounds it out
-  and taps the matching picture. Similar words encourage her to read
-  beyond the first letter. The game appears on rounds two and six
+- Read and Match shows a short word and eight pictures, naming each picture
+  first so that a miss is about the word, not the picture's name. She sounds
+  it out and taps the matching picture. Similar words encourage her to read
+  beyond the first letter. A wrong picture is named ("That's a pen."); after
+  two misses the word's letters light up one at a time from the left, and
+  after three the word is said so the round can end. The game appears on
+  rounds two and six
   and rotates through all five short vowels. **Word games** has one switch
   for all five Word Building themes and one for Read and Match. Both use
   words enabled under **Reading words**.

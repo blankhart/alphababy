@@ -23,8 +23,7 @@ import Data.Array as Array
 import Data.Foldable (for_)
 import Data.Maybe (Maybe(..), isJust, maybe)
 import Data.Nullable (Nullable, toMaybe)
-import Data.Set (Set)
-import Data.Set as Set
+import Data.Number as Number
 import Data.Time.Duration (Milliseconds(..))
 import Effect (Effect)
 import Effect.Aff (Aff, delay)
@@ -53,24 +52,28 @@ data Output
   | Quit
 
 foreign import slotAt :: Pointer.Point -> Effect (Nullable Int)
-foreign import focusSlot :: Int -> Effect Unit
 foreign import focusTile :: String -> Effect Unit
 
 type Drag =
   { pointer :: Int
   , letter :: String
+  , start :: Pointer.Point
   , point :: Pointer.Point
+  -- A press that never travels far is a tap, not a drag.
+  , moved :: Boolean
   , hover :: Maybe Int
   }
 
+-- Letters fill the word from left to right, so she says the sounds in the
+-- order she hears them. A tap places a letter in the next spot; a drag must
+-- end on it.
 type State =
   { input :: Input
-  , filled :: Set Int
+  , placed :: Int
   , drag :: Maybe Drag
-  , selected :: Maybe String
   , wrong :: Maybe { index :: Int, letter :: String }
   , misses :: Int
-  , hint :: Maybe Int
+  , hint :: Boolean
   , firstTry :: Boolean
   , hintTimer :: Maybe (Effect Unit)
   , status :: String
@@ -82,8 +85,7 @@ data Action
   | MoveDrag Event
   | DropDrag Event
   | CancelDrag Event
-  | SelectLetter String
-  | UseSlot Int
+  | KeyPick String
   | ClearMistake String
   | Repeat
   | Exit
@@ -92,12 +94,11 @@ component :: Input -> (Output -> Effect Unit) -> Element
 component input onOutput = S.component do
   model <- liftEffect $ signalSource
     { input
-    , filled: Set.empty
+    , placed: 0
     , drag: Nothing
-    , selected: Nothing
     , wrong: Nothing
     , misses: 0
-    , hint: Nothing
+    , hint: false
     , firstTry: true
     , hintTimer: Nothing
     , status: ""
@@ -106,7 +107,7 @@ component input onOutput = S.component do
   let
     dispatch = void <<< runTask <<< handleAction model runTask onOutput
     complete = completed <$> model.signal
-  dragLetter <- Signal.dropRepeats (map _.letter <<< _.drag <$> model.signal)
+  dragLetter <- Signal.dropRepeats (model.signal <#> \state -> state.drag >>= \drag -> if drag.moved then Just drag.letter else Nothing)
   let
     dragPosition axis = model.signal <#> \state -> maybe "0px" (\drag -> show (axis drag.point) <> "px") state.drag
     dragPreview = dragLetter <#> case _ of
@@ -134,7 +135,7 @@ component input onOutput = S.component do
     >
       <header class="word-heading">
         <h1>{scene.title}</h1>
-        <p>Drag each letter to its spot.</p>
+        <p>Tap the letters in order.</p>
       </header>
       <div class="word-stage">
         <div class="word-stage-top">
@@ -152,10 +153,7 @@ component input onOutput = S.component do
         </div>
         <div class="word-platform">
           <div class="word-pieces" role="group" aria-label="Word slots">
-            {
-              Array.mapWithIndex (piece model.signal dispatch plan.theme)
-                plan.letters
-            }
+            {Array.mapWithIndex (piece model.signal plan.theme) plan.letters}
             {
               if plan.theme == Train then
                 <span class="word-engine" aria-hidden="true"></span>
@@ -182,10 +180,9 @@ component input onOutput = S.component do
     <button
       class={classes <$> model}
       disabled={tileUnavailable letter <$> model}
-      aria-pressed={show <<< (_ == Just letter) <<< _.selected <$> model}
       data-word-tile={letter}
       {on_ "pointerdown" (dispatch <<< StartDrag letter)}
-      {Handlers.onClick_ (keyboardClick (dispatch (SelectLetter letter)))}
+      {Handlers.onClick_ (keyboardClick (dispatch (KeyPick letter)))}
       {Handlers.onAnimationEnd_ (const (dispatch (ClearMistake letter)))}
     >
       {letter}
@@ -193,29 +190,27 @@ component input onOutput = S.component do
     where
     classes state = "word-tile"
       <> (if map _.letter state.wrong == Just letter then " is-wrong" else "")
-      <> (if (state.hint >>= Array.index plan.letters) == Just letter then " is-hint" else "")
-      <> (if map _.letter state.drag == Just letter then " is-dragging" else "")
-      <> (if state.selected == Just letter then " is-selected" else "")
+      <> (if state.hint && nextLetter state == Just letter then " is-hint" else "")
+      <> (if (state.drag >>= \drag -> if drag.moved then Just drag.letter else Nothing) == Just letter then " is-dragging" else "")
 
-piece :: Signal State -> (Action -> Effect Unit) -> BuildingTheme -> Int -> String -> Element
-piece model dispatch theme index letter = S.component do
-  filled <- Signal.dropRepeats (model <#> Set.member index <<< _.filled)
+piece :: Signal State -> BuildingTheme -> Int -> String -> Element
+piece model theme index letter = S.component do
+  filled <- Signal.dropRepeats (model <#> \state -> index < state.placed)
   let
     classes state = "word-piece"
-      <> (if Set.member index state.filled then " is-filled" else "")
-      <> (if state.hint == Just index then " is-hint" else "")
-      <> (if (state.drag >>= _.hover) == Just index && not (Set.member index state.filled) then " is-hovered" else "")
+      <> (if index < state.placed then " is-filled" else "")
+      <> (if index == state.placed then if state.hint then " is-hint" else " is-next" else "")
+      <> (if (state.drag >>= _.hover) == Just index && index >= state.placed then " is-hovered" else "")
       <> (if map _.index state.wrong == Just index then " is-wrong" else "")
-    slotLabel isFilled = "Slot " <> show (index + 1)
-      <> if isFilled then ", " <> letter else ", empty"
+    slotLabel state = "Slot " <> show (index + 1)
+      <> if index < state.placed then ", " <> letter else if index == state.placed then ", next" else ", empty"
     flower = maybe "" identity (Array.index [ "🌼", "🌷", "🌻", "🌺" ] index)
   pure $ root $
-    <button
+    <div
       class={classes <$> model}
-      disabled={filled}
-      aria-label={slotLabel <$> filled}
+      role="img"
+      aria-label={slotLabel <$> model}
       data-word-slot={show index}
-      {Handlers.onClick_ (keyboardClick (dispatch (UseSlot index)))}
     >
       <span class="word-piece-glyph">
         {filled <#> \done -> if done then letter else ""}
@@ -227,8 +222,9 @@ piece model dispatch theme index letter = S.component do
           else <></>
       }
       {filled <#> \done -> if done then [ WordUI.sparkles ] else []}
-    </button>
+    </div>
 
+-- Pointer taps go through the drag handlers; this catches Enter and Space.
 keyboardClick :: Effect Unit -> MouseEvent.MouseEvent -> Effect Unit
 keyboardClick action event = when (UIEvent.detail (MouseEvent.toUIEvent event) == 0) action
 
@@ -272,18 +268,19 @@ sceneArt theme complete = root $ case theme of
   _ -> <></>
 
 completed :: State -> Boolean
-completed state = Set.size state.filled == Array.length state.input.plan.letters
+completed state = state.placed == Array.length state.input.plan.letters
 
-emptySlot :: State -> Maybe Int
-emptySlot state = Array.find (not <<< flip Set.member state.filled)
-  (Array.range 0 (Array.length state.input.plan.letters - 1))
+nextLetter :: State -> Maybe String
+nextLetter state = Array.index state.input.plan.letters state.placed
 
 tileUnavailable :: String -> State -> Boolean
 tileUnavailable letter state = do
-  let
-    letters = state.input.plan.letters
-    missing = Array.mapWithIndex (\index expected -> expected == letter && not (Set.member index state.filled)) letters
-  completed state || (Array.elem letter letters && not (Array.elem true missing))
+  let letters = state.input.plan.letters
+  completed state || (Array.elem letter letters && not (Array.elem letter (Array.drop state.placed letters)))
+
+-- How far, in CSS pixels, a press may wander and still count as a tap.
+tapSlop :: Number
+tapSlop = 14.0
 
 handleAction :: SignalSource State -> (Aff Unit -> Effect (Effect Unit)) -> (Output -> Effect Unit) -> Action -> Aff Unit
 handleAction model runTask onOutput = action
@@ -300,9 +297,9 @@ handleAction model runTask onOutput = action
     Repeat -> do
       state <- get
       unless (completed state) do
-        case state.hint >>= Array.index state.input.plan.letters of
-          Just letter -> say ("The word is " <> state.input.plan.word <> ". " <> hintLine letter)
-          Nothing -> say state.input.plan.prompt
+        case nextLetter state of
+          Just letter | state.hint -> say ("The word is " <> state.input.plan.word <> ". " <> hintLine letter)
+          _ -> say state.input.plan.prompt
         startHintTimer
     Exit -> do
       liftEffect Speech.cancel
@@ -313,34 +310,35 @@ handleAction model runTask onOutput = action
         captured <- liftEffect (Pointer.capturePrimary event)
         when captured do
           liftEffect (preventDefault event)
+          let point = Pointer.position event
           modify _
-            { drag = Just { pointer: Pointer.pointerId event, letter, point: Pointer.position event, hover: Nothing }
-            , selected = Nothing
+            { drag = Just { pointer: Pointer.pointerId event, letter, start: point, point, moved: false, hover: Nothing }
             , wrong = Nothing
             }
           stopHintTimer
     MoveDrag event -> withDrag event \drag -> do
-      let point = Pointer.position event
-      hover <- liftEffect (toMaybe <$> slotAt point)
-      modify _ { drag = Just (drag { point = point, hover = hover }) }
+      let
+        point = Pointer.position event
+        moved = drag.moved || distance drag.start point > tapSlop
+      hover <- if moved then liftEffect (toMaybe <$> slotAt point) else pure Nothing
+      modify _ { drag = Just (drag { point = point, moved = moved, hover = hover }) }
     DropDrag event -> withDrag event \drag -> do
       modify _ { drag = Nothing }
-      slot <- liftEffect (toMaybe <$> slotAt (Pointer.position event))
-      maybe startHintTimer (place drag.letter) slot
+      let point = Pointer.position event
+      slot <- liftEffect (toMaybe <$> slotAt point)
+      placed <- map _.placed get
+      case slot of
+        Just index -> place drag.letter index
+        Nothing
+          | drag.moved -> startHintTimer
+          | otherwise -> place drag.letter placed
     CancelDrag event -> withDrag event \_ -> do
       modify _ { drag = Nothing }
       startHintTimer
-    SelectLetter letter -> do
+    KeyPick letter -> do
       state <- get
-      unless (tileUnavailable letter state || isJust state.drag) $
-        for_ (emptySlot state) \index -> do
-          modify _ { selected = Just letter, wrong = Nothing, status = letter <> " picked up. Choose an empty slot." }
-          liftEffect (focusSlot index)
-    UseSlot index -> do
-      state <- get
-      for_ state.selected \letter -> do
-        modify _ { selected = Nothing }
-        place letter index
+      unless (tileUnavailable letter state || isJust state.drag) do
+        place letter state.placed
         current <- get
         unless (completed current) do
           let
@@ -361,45 +359,63 @@ handleAction model runTask onOutput = action
   place :: String -> Int -> Aff Unit
   place letter index = do
     state <- get
-    case Array.index state.input.plan.letters index of
-      Just expected | not (Set.member index state.filled) -> do
-        stopHintTimer
-        if letter == expected then do
-          let
-            filled = Set.insert index state.filled
-            done = Set.size filled == Array.length state.input.plan.letters
-            status =
-              if done then "You spelled " <> state.input.plan.word <> "!"
-              else letter <> " fits in slot " <> show (index + 1) <> "."
-          modify _ { filled = filled, wrong = Nothing, misses = 0, hint = Nothing, status = status }
-          playSound (Chimes.found (Set.size state.filled))
-          if done then do
-            celebrate
-            firstTry <- map _.firstTry get
-            raise (Finished firstTry)
-          else do
-            say (Content.letterName letter <> "!")
-            startHintTimer
-        else do
-          modify _
-            { wrong = Just { index, letter }, misses = state.misses + 1, firstTry = false, status = "That letter doesn't fit there." }
-          playSound Chimes.mistake
-          if state.misses > 0 || isJust state.hint then giveHint index
-          else do
-            say ("That letter doesn't fit there. The word is " <> state.input.plan.word <> ".")
+    case nextLetter state of
+      Just expected
+        | index == state.placed -> do
+            stopHintTimer
+            if letter == expected then do
+              let
+                placed = state.placed + 1
+                done = placed == Array.length state.input.plan.letters
+                status =
+                  if done then "You spelled " <> state.input.plan.word <> "!"
+                  else letter <> " fits in slot " <> show placed <> "."
+              modify _ { placed = placed, wrong = Nothing, misses = 0, hint = false, status = status }
+              playSound (Chimes.found state.placed)
+              if done then do
+                celebrate
+                firstTry <- map _.firstTry get
+                raise (Finished firstTry)
+              else do
+                say (Content.letterName letter <> "!")
+                startHintTimer
+            else do
+              modify _
+                { wrong = Just { index, letter }, misses = state.misses + 1, firstTry = false, status = "Try a different letter for this spot." }
+              playSound Chimes.mistake
+              if state.misses > 0 || state.hint then giveHint
+              else do
+                say ("Try a different letter for this spot. The word is " <> state.input.plan.word <> ".")
+                startHintTimer
+        -- Dropped on a later spot: a nudge about order, not a spelling miss.
+        | index > state.placed -> do
+            stopHintTimer
+            let
+              line =
+                if state.placed == 0 then "Start with the first sound, in the glowing spot."
+                else "Fill the glowing spot next. What sound comes next?"
+            modify _ { wrong = Just { index, letter }, status = line }
+            playSound Chimes.mistake
+            say line
             startHintTimer
       _ -> startHintTimer
+
+  distance :: Pointer.Point -> Pointer.Point -> Number
+  distance a b = do
+    let
+      dx = a.x - b.x
+      dy = a.y - b.y
+    Number.sqrt (dx * dx + dy * dy)
 
   startHintTimer :: Aff Unit
   startHintTimer = do
     stopHintTimer
     state <- get
-    unless (completed state || isJust state.hint || isJust state.drag) do
+    unless (completed state || state.hint || isJust state.drag) do
       timer <- liftEffect $ runTask do
         delay (Milliseconds 12000.0)
         modify _ { hintTimer = Nothing }
-        current <- get
-        for_ (emptySlot current) giveHint
+        giveHint
       modify _ { hintTimer = Just timer }
 
   stopHintTimer :: Aff Unit
@@ -411,11 +427,11 @@ handleAction model runTask onOutput = action
   hintLine :: String -> String
   hintLine letter = "Try " <> Content.letterName letter <> " in the glowing spot."
 
-  giveHint :: Int -> Aff Unit
-  giveHint index = do
+  giveHint :: Aff Unit
+  giveHint = do
     state <- get
-    for_ (Array.index state.input.plan.letters index) \letter -> do
-      modify _ { hint = Just index, firstTry = false, status = "Try " <> letter <> " in slot " <> show (index + 1) <> "." }
+    for_ (nextLetter state) \letter -> do
+      modify _ { hint = true, firstTry = false, status = "Try " <> letter <> " in slot " <> show (state.placed + 1) <> "." }
       say (hintLine letter)
 
   celebrate :: Aff Unit

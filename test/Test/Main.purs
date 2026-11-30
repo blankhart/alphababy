@@ -467,3 +467,13 @@ testReading = do
   assert' "picture matching includes several near spellings when they are available" case withNearMatches of
     Just { choices } -> Array.length (Array.filter (Content.differsByOne "pan" <<< _.word) choices) >= 3
     Nothing -> false
+  assert' "unclear pictures are never offered as look-alikes" $ Array.all
+    ( \word -> case Random.evalGen (Round.planReading 0 (Array.filter ((_ == SkillId ("word:" <> word.word)) <<< _.id) skills)) (Random.mkSeed 11) of
+        Just { target, choices } -> Array.all (\choice -> choice == target || Content.clearPicture choice) choices
+        Nothing -> true
+    )
+    Content.readingWords
+  assert' "sounding out keeps letter pairs together" $
+    Content.soundUnits "ship" == [ "sh", "i", "p" ] && Content.soundUnits "fish" == [ "f", "i", "sh" ] && Content.soundUnits "pan" == [ "p", "a", "n" ]
+  assert' "pictures are named with an article" $
+    Content.pictureName "pen" == "a pen" && Content.pictureName "milk" == "milk"

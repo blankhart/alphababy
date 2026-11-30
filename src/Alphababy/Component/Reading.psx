@@ -13,13 +13,14 @@ import Alphababy.Capability.Speech as Speech
 import Alphababy.Capability.Tasks (scopedTasks)
 import Alphababy.Chimes as Chimes
 import Alphababy.Component.Hold as Hold
+import Alphababy.Content as Content
 import Alphababy.Random as Random
 import Alphababy.Round (ReadingPlan)
 import Alphababy.Round as Round
 import Alphababy.UI.Word as WordUI
+import Data.Array as Array
 import Data.Foldable (for_)
 import Data.Maybe (Maybe(..))
-import Data.String.CodeUnits as CodeUnits
 import Data.Time.Duration (Milliseconds(..))
 import Effect (Effect)
 import Effect.Aff (Aff, delay)
@@ -44,10 +45,29 @@ data Output
 
 type State =
   { input :: Input
+  , phase :: Phase
   , wrong :: Maybe String
-  , hinted :: Boolean
+  , misses :: Int
+  , support :: Support
   , complete :: Boolean
   }
+
+-- Before she reads, each picture is named once so that a miss is about
+-- reading the word, not about what a picture is called.
+data Phase
+  = Naming (Maybe String)
+  | Reading
+
+derive instance eqPhase :: Eq Phase
+
+-- Help grows with misses: first a reminder, then the letters light up one by
+-- one from the left, and at last the word is said so the round can end.
+data Support
+  = NoHelp
+  | Sweep
+  | Told
+
+derive instance eqSupport :: Eq Support
 
 data Action
   = Initialize
@@ -59,11 +79,18 @@ prompt :: String
 prompt = "Read the word, then tap the picture that matches."
 
 hint :: String
-hint = "Start at the beginning. Say the sounds, then slide them together."
+hint = "Look at each letter, from the start. Say each sound, then slide them together."
+
+-- Misses before the letters light up, and before the word is said.
+sweepAfter :: Int
+sweepAfter = 2
+
+tellAfter :: Int
+tellAfter = 3
 
 component :: Input -> (Output -> Effect Unit) -> Element
 component input onOutput = S.component do
-  model <- liftEffect (signalSource { input, wrong: Nothing, hinted: false, complete: false })
+  model <- liftEffect (signalSource { input, phase: Naming Nothing, wrong: Nothing, misses: 0, support: NoHelp, complete: false })
   runTask <- scopedTasks
   let dispatch = void <<< runTask <<< handleAction model runTask onOutput
   liftEffect (dispatch Initialize)
@@ -74,8 +101,8 @@ component input onOutput = S.component do
         <p>Read the word. Tap its picture.</p>
       </header>
       <div class="word-stage">
-        <h2 class={wordClass <$> model.signal}>
-          <span>{onset}</span>{CodeUnits.drop (CodeUnits.length onset) word}
+        <h2 class={wordClass <$> model.signal} aria-label={word}>
+          {Array.mapWithIndex letter (Content.soundUnits word)}
         </h2>
       </div>
       <div class="reading-pictures" role="group" aria-label="Picture choices">
@@ -93,23 +120,29 @@ component input onOutput = S.component do
   where
   plan = input.plan
   word = plan.target.word
-  onset = if CodeUnits.take 2 word == "sh" then "sh" else CodeUnits.take 1 word
-  wordClass state = if state.hinted && not state.complete then "read-word is-hint" else "read-word"
+  wordClass state = if state.support /= NoHelp && not state.complete then "read-word is-hint" else "read-word"
+
+  letter index sound =
+    <span aria-hidden="true" style={"--i: " <> show index}>{sound}</span>
 
   status state
     | state.complete = "You read " <> word <> "!"
-    | state.wrong /= Nothing = "Try another picture." <> if state.hinted then " " <> hint else ""
-    | state.hinted = hint
+    | state.support == Told = "This word says " <> word <> "."
+    | state.wrong /= Nothing = "Try another picture." <> if state.support == Sweep then " " <> hint else ""
+    | state.support == Sweep = hint
     | otherwise = ""
 
   pictureCard model dispatch choice = S.component do
     right <- Signal.dropRepeats (model <#> \state -> state.complete && choice.word == word)
     let
-      wrong = model <#> \state -> not state.complete && state.wrong == Just choice.word
-      classes isRight isWrong = "reading-picture" <> (if isRight then " is-right" else "") <> (if isWrong then " is-wrong" else "")
+      classes state = "reading-picture"
+        <> (if state.complete && choice.word == word then " is-right" else "")
+        <> (if not state.complete && state.wrong == Just choice.word then " is-wrong" else "")
+        <> (if state.phase == Naming (Just choice.word) then " is-naming" else "")
+        <> (if state.support == Told && not state.complete && choice.word == word then " is-hint" else "")
     pure $ root $
       <button
-        class={classes <$> right <*> wrong}
+        class={classes <$> model}
         disabled={_.complete <$> model}
         aria-label={choice.word}
         onclick={dispatch (Pick choice.word)}
@@ -117,6 +150,9 @@ component input onOutput = S.component do
         <span aria-hidden="true">{choice.picture}</span>
         {right <#> \correct -> if correct then [ WordUI.sparkles ] else []}
       </button>
+
+told :: String -> String
+told word = "This word says " <> word <> ". Can you find the " <> word <> "?"
 
 handleAction :: SignalSource State -> (Aff Unit -> Effect (Effect Unit)) -> (Output -> Effect Unit) -> Action -> Aff Unit
 handleAction model runTask onOutput = action
@@ -128,16 +164,28 @@ handleAction model runTask onOutput = action
   action = case _ of
     Initialize -> do
       state <- get
-      say (state.input.greeting <> prompt)
+      speak (state.input.greeting <> "Here are the pictures.")
+      for_ state.input.plan.choices \choice -> do
+        current <- get
+        when (current.phase /= Reading) do
+          modify _ { phase = Naming (Just choice.word) }
+          speak choice.word
+      current <- get
+      when (current.phase /= Reading) do
+        modify _ { phase = Reading }
+        say prompt
       liftEffect $ void $ runTask do
         delay (Milliseconds 12000.0)
-        done <- (_.complete <$> get)
-        unless done do
-          modify _ { hinted = true }
+        later <- get
+        unless (later.complete || later.support /= NoHelp) do
+          modify _ { support = Sweep }
           say hint
     Repeat -> do
       state <- get
-      unless state.complete (say (if state.hinted then hint else prompt))
+      unless state.complete $ say case state.support of
+        Told -> told state.input.plan.target.word
+        Sweep -> hint
+        NoHelp -> prompt
     Exit -> do
       liftEffect Speech.cancel
       raise Quit
@@ -145,19 +193,40 @@ handleAction model runTask onOutput = action
       state <- get
       unless state.complete $
         if choice == state.input.plan.target.word then do
-          modify _ { complete = true }
+          modify _ { complete = true, phase = Reading }
           playSound (Chimes.found 0)
           let
             praise = Random.evalGen (Random.pick Round.praise) (Random.mkSeed state.input.seed)
+            -- Once the word has been said she found it rather than read it.
+            result =
+              if state.support == Told then " You found the " <> choice <> "!"
+              else " You read " <> choice <> "!"
           delay (Milliseconds 240.0)
           playSound Chimes.fanfare
-          Speech.speak state.input.speech (praise <> " You read " <> choice <> "!")
+          Speech.speak state.input.speech (praise <> result)
           delay (Milliseconds 650.0)
-          raise (Finished (state.wrong == Nothing && not state.hinted))
+          raise (Finished (state.misses == 0 && state.support == NoHelp))
         else do
-          modify _ { wrong = Just choice }
+          let
+            misses = state.misses + 1
+            support
+              | misses >= tellAfter = Told
+              | misses >= sweepAfter && state.support == NoHelp = Sweep
+              | otherwise = state.support
+            -- Naming what she tapped turns the miss into one more word read.
+            named = "That's " <> Content.pictureName choice <> ". "
+            next = case support of
+              Told -> told state.input.plan.target.word
+              Sweep -> "Try another picture. " <> hint
+              NoHelp -> "Try another picture."
+          modify _ { wrong = Just choice, misses = misses, support = support, phase = Reading }
           playSound Chimes.mistake
-          say ("Try another picture. " <> if state.hinted then hint else prompt)
+          say (named <> next)
+
+  speak :: String -> Aff Unit
+  speak line = do
+    speech <- (_.input.speech <$> get)
+    Speech.speak speech line
 
   say :: String -> Aff Unit
   say line = do
